@@ -457,6 +457,61 @@ async function main() {
     }
   });
 
+  check('custom commands refuse destructive intents', () => {
+    const custom = require('../src/lib/custom-commands');
+    for (const request of ['command jo sabko ban kar de', 'purge 100 messages', 'delete all channels', 'eval this code', 'mass role change']) {
+      assert.ok(custom.blockedReason(request), `not blocked: ${request}`);
+    }
+    assert.strictEqual(custom.blockedReason('server info dikhane wala command'), null);
+    const bad = custom.validate({ guildId: 'g-v', name: 'nuke', action: 'say', template: 'hello' });
+    assert.strictEqual(bad.ok, false);
+    const action = custom.validate({ guildId: 'g-v', name: 'okay', action: 'ban', template: 'hello' });
+    assert.strictEqual(action.ok, false);
+    assert.match(action.reason, /allowlist/);
+    const good = custom.validate({ guildId: 'g-v', name: 'hello', action: 'say', template: 'Hello there' });
+    assert.strictEqual(good.ok, true);
+  });
+
+  check('custom command store, list, remove', () => {
+    const custom = require('../src/lib/custom-commands');
+    const spec = custom.validate({ guildId: 'g-store', name: 'rulesay', action: 'say', template: 'Be nice' }).spec;
+    custom.create({ guildId: 'g-store', spec, authorId: '111111111111111111' });
+    assert.strictEqual(custom.list('g-store').length, 1);
+    assert.ok(custom.find('g-store', 'rulesay'));
+    const duplicate = custom.validate({ guildId: 'g-store', name: 'rulesay', action: 'say', template: 'again' });
+    assert.strictEqual(duplicate.ok, false, 'duplicate name allowed');
+    assert.strictEqual(custom.remove('g-store', 'rulesay'), true);
+    assert.strictEqual(custom.list('g-store').length, 0);
+  });
+
+  check('makecmd planner maps requests to safe actions', () => {
+    const { heuristic } = require('../src/commands/config/makecmd');
+    assert.strictEqual(heuristic('server info dikhane wala command').action, 'serverinfo');
+    assert.strictEqual(heuristic('user id dekhne ke liye').action, 'userinfo');
+    assert.strictEqual(heuristic('web pe search karega').action, 'search');
+    assert.strictEqual(heuristic('kuch ajeeb sa'), null);
+  });
+
+  check('web search reports a missing provider instead of pretending', async () => {
+    const search = require('../src/lib/search');
+    assert.strictEqual(search.provider({}), null);
+    const empty = await search.search('', {});
+    assert.strictEqual(empty.ok, false);
+    const none = await search.search('discord automod', { env: {} });
+    assert.strictEqual(none.reason, 'no-provider');
+    assert.match(search.explain(none), /BRAVE_API_KEY/);
+    assert.strictEqual(search.provider({ BRAVE_API_KEY: 'x' }), 'brave');
+    assert.strictEqual(search.provider({ TAVILY_API_KEY: 'x' }), 'tavily');
+    assert.strictEqual(search.provider({ SEARX_URL: 'http://localhost' }), 'searx');
+  });
+
+  check('userinfo command is present and moderator-gated', () => {
+    const command = commands.get('userinfo');
+    assert.ok(command, 'userinfo missing');
+    assert.ok(command.userPermissions.some((flag) => String(flag) === String(require('discord.js').PermissionsBitField.Flags.ModerateMembers)));
+    assert.match(command.description, /ID/i);
+  });
+
   check('AI client reports unconfigured state instead of throwing', async () => {
     const ai = require('../src/lib/ai');
     const saved = process.env.AI_API_KEY;

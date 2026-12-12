@@ -32,6 +32,7 @@ function renderView({ guildId, user, page = 1, requesterId }) {
     tone: 'warn',
     title: `Warnings for ${user.tag}`,
     body: lines.join('\n\n'),
+    emojiKey: 'max_rules',
     footer: `${all.length} warning${all.length === 1 ? '' : 's'} • page ${current}/${total} • ${user.id}`,
     actions: pageRow({
       prefix: PREFIX,

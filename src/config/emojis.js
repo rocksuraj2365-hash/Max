@@ -15,7 +15,12 @@
  * access to that emoji (it must be in a server the bot is in, or an application emoji).
  */
 
-const EMOJIS = Object.freeze({
+const fs = require('node:fs');
+const path = require('node:path');
+const { PACK } = require('./emoji-pack');
+
+/** Semantic keys used by cards. Pack keys are merged in so one upload brands everything. */
+const CORE = {
   ok: { name: 'max_ok', fallback: '✅', animated: true },
   error: { name: 'max_error', fallback: '❌', animated: true },
   warn: { name: 'max_warn', fallback: '⚠️', animated: false },
@@ -28,7 +33,52 @@ const EMOJIS = Object.freeze({
   dot: { name: 'max_dot', fallback: '•', animated: false },
   spark: { name: 'max_spark', fallback: '✨', animated: true },
   loading: { name: 'max_loading', fallback: '🔄', animated: true },
+  info: { name: 'max_info', fallback: '💬', animated: false },
+  mod: { name: 'max_mod', fallback: '🛡️', animated: false },
+  premium: { name: 'max_premium', fallback: '💎', animated: true },
+  boost: { name: 'max_boost', fallback: '🚀', animated: false },
+  crown: { name: 'max_crown', fallback: '👑', animated: true },
+  note: { name: 'max_note', fallback: '📌', animated: true },
+  case: { name: 'max_case', fallback: '📋', animated: false },
+  heart: { name: 'max_heart', fallback: '💙', animated: true },
+  star: { name: 'max_star', fallback: '⭐', animated: false },
+  welcome: { name: 'max_welcome', fallback: '👋', animated: true },
+  dev: { name: 'max_dev', fallback: '🧑‍💻', animated: false },
+  champion: { name: 'max_champion', fallback: '🏆', animated: false },
+  staff: { name: 'max_staff', fallback: '🧑‍💼', animated: false },
+};
+
+const EMOJIS = Object.freeze({
+  ...CORE,
+  // Pack entries that are not card keys yet still resolve by name (e.g. custom cards).
+  ...Object.keys(PACK).reduce((acc, key) => {
+    if (!CORE[key]) acc[key] = { name: key, fallback: PACK[key].fallback, animated: PACK[key].animated };
+    return acc;
+  }, {}),
 });
+
+/**
+ * Application emoji uploaded by `npm run emojis:upload` are cached in data/emojis.json.
+ * That lets a fresh install use the pack without hand-copying a single ID.
+ */
+let appEmojiCache = null;
+
+function loadAppEmojis() {
+  if (appEmojiCache) return appEmojiCache;
+  appEmojiCache = {};
+  try {
+    const file = path.join(process.cwd(), 'data', 'emojis.json');
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (parsed && typeof parsed === 'object') appEmojiCache = parsed;
+  } catch {
+    /* no upload yet — env IDs or Unicode fallback are used */
+  }
+  return appEmojiCache;
+}
+
+function resetAppEmojiCache() {
+  appEmojiCache = null;
+}
 
 const SNOWFLAKE = /^\d{15,20}$/;
 const FULL_TAG = /^<(a?):([a-zA-Z0-9_]{2,32}):(\d{15,20})>$/;
@@ -63,7 +113,14 @@ function emoji(key, env = process.env) {
     return `<${animated ? 'a' : ''}:${entry.name}:${raw}>`;
   }
 
-  // 3. Fall back to Unicode.
+  // 3. An uploaded application emoji with this name.
+  const uploaded = loadAppEmojis()[entry.name];
+  if (uploaded?.id && SNOWFLAKE.test(String(uploaded.id))) {
+    const animated = uploaded.animated ?? entry.animated;
+    return `<${animated ? 'a' : ''}:${entry.name}:${uploaded.id}>`;
+  }
+
+  // 4. Fall back to Unicode.
   return entry.fallback;
 }
 
@@ -97,7 +154,10 @@ function auditEmojiSet(env = process.env) {
 
 module.exports = {
   EMOJIS,
+  CORE,
   emoji,
+  loadAppEmojis,
+  resetAppEmojiCache,
   emojiSet,
   isCustomEmoji,
   isAnimated,

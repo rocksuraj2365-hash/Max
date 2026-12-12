@@ -12,13 +12,14 @@ module.exports = {
   description: 'Warn a member and keep a permanent record',
   category: 'moderation',
   aliases: ['w', 'wa'],
-  usage: '<user> <reason>',
+  usage: '<user> <reason> [dm]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ModerateMembers],
   botPermissions: [],
   options: [
     { type: 'user', name: 'user', description: 'Member to warn', required: true },
     { type: 'string', name: 'reason', description: 'What they did', required: true, maxLength: 400 },
+    { type: 'boolean', name: 'dm', description: 'DM the member the warning (default: yes)', required: false },
   ],
 
   async execute(ctx) {
@@ -27,6 +28,7 @@ module.exports = {
 
     const reason = ctx.string(1) || ctx.rest(1);
     if (!reason) return ctx.reply(err('Reason required', 'Warnings need a reason so the history is useful later.'));
+    const dm = ctx.bool(2, true);
 
     const member = await ctx.memberFor(0);
     if (member) {
@@ -49,7 +51,7 @@ module.exports = {
     });
     const total = db.listWarnings(ctx.guild.id, user.id).length;
 
-    const dmSent = await user
+    const dmSent = !dm ? false : await user
       .send(
         warn(
           `You were warned in ${ctx.guild.name}`,
@@ -96,7 +98,7 @@ module.exports = {
             { name: 'Reason', value: reason },
             { name: 'Warning', value: `#${id} — ${total} total` },
             ...(escalated ? [{ name: 'Auto-timeout', value: escalated }] : []),
-            { name: 'DM', value: dmSent ? 'Delivered' : 'Could not deliver' },
+            { name: 'DM', value: dm ? (dmSent ? 'Delivered' : 'Could not deliver') : 'Disabled' },
           ],
           footer: `Issued by ${ctx.author.tag}`,
         },

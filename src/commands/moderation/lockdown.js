@@ -113,6 +113,7 @@ module.exports = {
       return ctx.reply(
         ok('Lockdown on', `Locked **${saved.length}** channel${saved.length === 1 ? '' : 's'}.`, {
           fields: [{ name: 'Scope', value: scope }, { name: 'Reason', value: reason }],
+          emojiKey: 'max_lock',
           footer: 'Run `/lockdown state:off` to restore the previous permissions.',
         }),
       );

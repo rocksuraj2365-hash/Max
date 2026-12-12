@@ -31,6 +31,7 @@ async function handle(client, message) {
       card({
         tone: 'info',
         emojiKey: 'max_ai',
+        size: 'large',
         title: 'MAX AI',
         body: cut(result.text, 3200),
         footer: 'Max AI • Developed By @notmaxxz • reply karke aage baat karo',

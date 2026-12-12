@@ -1,0 +1,127 @@
+'use strict';
+
+const db = require('../../lib/db');
+const { card, ok, err, warn, cut, bar } = require('../../lib/cards');
+const aiLib = require('../../lib/ai');
+
+const DAILY_LIMIT = 20;
+const history = new Map();
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function usageKey(guildId) {
+  return `ai.usage.${today()}`;
+}
+
+function getUsage(guildId, userId) {
+  const bucket = db.getConfig(guildId || 'dm', usageKey(guildId), {}) || {};
+  return Number(bucket[userId]) || 0;
+}
+
+function bumpUsage(guildId, userId) {
+  const key = usageKey(guildId);
+  const bucket = { ...(db.getConfig(guildId || 'dm', key, {}) || {}) };
+  bucket[userId] = (Number(bucket[userId]) || 0) + 1;
+  db.setConfig(guildId || 'dm', key, bucket);
+  return bucket[userId];
+}
+
+module.exports = {
+  name: 'ai',
+  description: 'Ask MAX anything — moderation help, rules, wording, ideas',
+  category: 'util',
+  aliases: ['ask', 'chat'],
+  usage: '[ask|status|reset] [question]',
+  guildOnly: false,
+  userPermissions: [],
+  botPermissions: [],
+  options: [
+    {
+      type: 'string',
+      name: 'action',
+      description: 'ask a question, show status, or reset your chat memory',
+      required: false,
+      choices: [
+        { name: 'ask', value: 'ask' },
+        { name: 'status', value: 'status' },
+        { name: 'reset', value: 'reset' },
+      ],
+    },
+    { type: 'string', name: 'prompt', description: 'Your question', required: false, maxLength: 2000 },
+  ],
+
+  async execute(ctx) {
+    const first = (ctx.string(0) || '').toLowerCase();
+    const action = ['ask', 'status', 'reset'].includes(first) ? first : 'ask';
+    const prompt = action === 'ask' ? (action === first ? ctx.rest(1) : ctx.rest(0)) : '';
+
+    if (action === 'status') {
+      const used = getUsage(ctx.guildId, ctx.author.id);
+      return ctx.reply(
+        card({
+          tone: aiLib.configured() ? 'ok' : 'warn',
+          title: 'AI status',
+          body: aiLib.configured()
+            ? `Ready — model \`${aiLib.config().model}\``
+            : 'Not configured — `AI_API_KEY` missing on the host.',
+          fields: [
+            { name: 'Endpoint', value: cut(aiLib.config().base, 120) },
+            { name: 'Your usage today', value: `${used}/${DAILY_LIMIT} — ${bar((used / DAILY_LIMIT) * 100)}` },
+            { name: 'Chat memory', value: `${(history.get(`${ctx.guildId}:${ctx.author.id}`) || []).length} turns` },
+          ],
+          footer: 'OpenAI-compatible endpoints work: set AI_BASE_URL + AI_MODEL',
+        }),
+      );
+    }
+
+    if (action === 'reset') {
+      history.delete(`${ctx.guildId}:${ctx.author.id}`);
+      return ctx.reply(ok('Memory cleared', 'Your next question starts fresh.'));
+    }
+
+    if (!prompt.trim()) {
+      return ctx.reply(err('Nothing asked', 'Use `/ai prompt:<your question>` or `!ai how do I stop raid spam?`'));
+    }
+    if (!aiLib.configured()) {
+      return ctx.reply(
+        warn('AI not enabled', 'The host is missing `AI_API_KEY`. Add it in the panel environment variables and restart — the command will work immediately after.', {
+          fields: [{ name: 'Env', value: '`AI_API_KEY` (required), `AI_MODEL`, `AI_BASE_URL` (optional)' }],
+        }),
+      );
+    }
+
+    const used = getUsage(ctx.guildId, ctx.author.id);
+    if (used >= DAILY_LIMIT) {
+      return ctx.reply(warn('Daily limit reached', `You have used ${DAILY_LIMIT} AI answers today. Try again tomorrow.`));
+    }
+
+    await ctx.defer(false);
+    const key = `${ctx.guildId}:${ctx.author.id}`;
+    const result = await aiLib.ask({ prompt, history: history.get(key) || [] });
+
+    if (!result.ok) {
+      return ctx.reply(
+        err('AI could not answer', aiLib.explain(result), {
+          fields: result.detail ? [{ name: 'Provider said', value: cut(result.detail, 500) }] : [],
+        }),
+      );
+    }
+
+    const turns = history.get(key) || [];
+    turns.push({ role: 'user', content: prompt }, { role: 'assistant', content: result.text });
+    history.set(key, turns.slice(-8));
+    const count = bumpUsage(ctx.guildId, ctx.author.id);
+
+    return ctx.reply(
+      card({
+        tone: 'info',
+        title: 'MAX AI',
+        body: cut(result.text, 3400),
+        footer: `${result.model} • ${count}/${DAILY_LIMIT} today • asked by ${ctx.author.tag}`,
+      }),
+    );
+  },
+  DAILY_LIMIT,
+};

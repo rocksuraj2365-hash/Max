@@ -458,12 +458,14 @@ async function main() {
     const groq = ai.config({ AI_API_KEY: 'gsk_test123' });
     assert.strictEqual(groq.provider, 'groq');
     assert.strictEqual(groq.base, 'https://api.groq.com/openai/v1');
-    assert.strictEqual(groq.model, 'llama-3.3-70b-versatile');
+    assert.strictEqual(groq.model, 'qwen/qwen3.8-27b');
+    assert.deepStrictEqual(groq.models.slice(0, 2), ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b']);
     const openai = ai.config({ AI_API_KEY: 'sk-test' });
     assert.strictEqual(openai.provider, 'openai-compatible');
     assert.strictEqual(openai.base, 'https://api.openai.com/v1');
-    const custom = ai.config({ AI_API_KEY: 'gsk_x', AI_MODEL: 'llama-3.1-8b-instant' });
-    assert.strictEqual(custom.model, 'llama-3.1-8b-instant');
+    const custom = ai.config({ AI_API_KEY: 'gsk_x', AI_MODEL: 'openai/gpt-oss-120b' });
+    assert.strictEqual(custom.model, 'openai/gpt-oss-120b');
+    assert.strictEqual(custom.models[0], 'openai/gpt-oss-120b', 'explicit model must be tried first');
     const forced = ai.config({ AI_API_KEY: 'sk-x', AI_PROVIDER: 'groq' });
     assert.strictEqual(forced.base, 'https://api.groq.com/openai/v1');
   });

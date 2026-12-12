@@ -49,6 +49,7 @@ module.exports = {
           fields: [
             { name: 'Warning escalation', value: warnThreshold > 0 ? `timeout after ${warnThreshold} warnings` : 'off' },
           ],
+          emojiKey: 'max_automod',
           footer: 'Change with /automod module:<name> enabled:<true|false> threshold:<n> action:<delete|timeout|log>',
         }),
       );

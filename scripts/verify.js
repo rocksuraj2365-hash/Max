@@ -509,20 +509,23 @@ async function main() {
     assert.strictEqual(heuristic('kuch ajeeb sa'), null);
   });
 
-  check('web search reports a missing provider instead of pretending', async () => {
+  check('web search falls back to the keyless provider, never invents results', async () => {
     const search = require('../src/lib/search');
-    assert.strictEqual(search.provider({}), null);
+    // No key at all -> keyless Firecrawl is the last resort, so search is never "off" by default.
+    assert.strictEqual(search.provider({}), 'keyless');
     const empty = await search.search('', {});
     assert.strictEqual(empty.ok, false);
-    const none = await search.search('discord automod', { env: {} });
-    assert.strictEqual(none.reason, 'no-provider');
-    assert.match(search.explain(none), /TAVILY_API_KEY/);
+    assert.strictEqual(empty.reason, 'empty-query');
+    assert.match(search.explain({ reason: 'no-provider' }), /SERPER_API_KEY/);
+    assert.match(search.explain({ reason: 'http-429' }), /quota/i);
     assert.deepStrictEqual(search.ORDER, ['tavily', 'serper', 'firecrawl', 'exa', 'searx', 'brave']);
     assert.strictEqual(search.provider({ TAVILY_API_KEY: 'x' }), 'tavily');
     assert.strictEqual(search.provider({ SERPER_API_KEY: 'x' }), 'serper');
     assert.strictEqual(search.provider({ FIRECRAWL_API_KEY: 'x' }), 'firecrawl');
     assert.strictEqual(search.provider({ EXA_API_KEY: 'x' }), 'exa');
     assert.strictEqual(search.provider({ SEARX_URL: 'http://localhost' }), 'searx');
+    assert.strictEqual(search.provider({}), 'keyless');
+    assert.strictEqual(search.keyLooksValid('firecrawl', 'fc-1234567890123456789'), true);
     assert.strictEqual(search.provider({ BRAVE_API_KEY: 'x', TAVILY_API_KEY: 'y' }), 'tavily', 'tavily must win');
     assert.strictEqual(search.provider({ BRAVE_API_KEY: 'x' }), 'brave');
   });

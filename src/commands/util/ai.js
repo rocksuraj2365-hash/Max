@@ -65,6 +65,9 @@ const CLASSIFIER = [
   'list = wants to see existing custom commands. delete = wants one removed. chat = everything else.',
 ].join(' ');
 
+const DELETE_VERB = /\b(delete|remove|hatao?|mita|band karo)\b/i;
+const STOPWORDS = new Set(['bana', 'banao', 'banaao', 'bana', 'do', 'de', 'dedo', 'karo', 'karde', 'command', 'cmd', 'new', 'create', 'make', 'kar', 'de', 'dena']);
+
 /** Let the model decide what the user means; fall back to rules when it is unavailable. */
 async function classify(text) {
   const quick = quickIntent(text);
@@ -133,8 +136,22 @@ module.exports = {
       if (intent.intent === 'list') return ctx.reply(await builder.listCommands(ctx));
       if (intent.intent === 'delete') {
         if (!allowed) return ctx.reply(err('Permission needed', '`Manage Server` chahiye.'));
-        const name = (intent.name || prompt.split(/\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
-        return ctx.reply(await builder.deleteCommand(ctx, name));
+        // Never delete on a guess: the text must actually ask for a removal.
+        if (!DELETE_VERB.test(prompt)) {
+          const fallback = quickIntent(prompt);
+          if (fallback?.intent === 'build') {
+            return ctx.reply(await builder.build(ctx, { request: prompt, name: null }));
+          }
+          return ctx.reply(card({
+            tone: 'info',
+            emojiKey: 'max_star',
+            title: 'Kya karna hai?',
+            body: 'Delete karna hai toh "command delete karo <name>" likho, banana hai toh "ek command banao jo ..."',
+            footer: 'Galat guess pe main kuch delete nahi karta',
+          }));
+        }
+        const raw = (intent.name || prompt.split(/\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        return ctx.reply(await builder.deleteCommand(ctx, raw));
       }
       if (!allowed) {
         return ctx.reply(err('Permission needed', 'Command banane ke liye `Manage Server` chahiye.', {

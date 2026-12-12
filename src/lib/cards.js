@@ -14,7 +14,7 @@ const {
 } = require('discord.js');
 
 const { toneColor, isTone } = require('../config/colors');
-const { emojiSet } = require('../config/emojis');
+const { emojiSet, TONE_ICONS } = require('../config/emojis');
 
 const MAX_CONTENT = 3900;
 
@@ -87,7 +87,7 @@ function card({
 
   let heading = title;
   if (toneIcon) {
-    const icon = (emojiKey && icons[emojiKey]) || icons[safeTone] || '';
+    const icon = (emojiKey && icons[emojiKey]) || icons[TONE_ICONS[safeTone]] || '';
     if (icon) heading = `${icon} ${heading}`;
   }
 

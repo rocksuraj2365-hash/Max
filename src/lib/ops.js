@@ -119,6 +119,9 @@ function memberInfo(client, guild, id) {
   };
 }
 
+/** Tools the model may ask for by name (read-only). */
+const TOOL_NAMES = ['http_get', 'dns', 'github', 'diagnostics', 'guild', 'roles', 'channels', 'cases', 'emojis'];
+
 /** Which tool a plain-language question is asking for. */
 function detectTool(text) {
   const t = String(text || '').toLowerCase();
@@ -128,7 +131,21 @@ function detectTool(text) {
   if (/\b(channel|channels)\b/.test(t)) return 'channels';
   if (/\b(case|cases|warn history|mod history)\b/.test(t)) return 'cases';
   if (/\b(emoji|emojis)\b/.test(t)) return 'emojis';
+  if (/\b(fetch|curl|url|page|website|http)\b/.test(t)) return 'http_get';
+  if (/\b(dns|resolve|ip address|nameserver)\b/.test(t)) return 'dns';
+  if (/\b(github|repo|repository|stars?)\b/.test(t)) return 'github';
   return null;
+}
+
+/** Extract the argument a tool needs (URL, host or owner/repo) from the prompt. */
+function extractArg(text) {
+  const value = String(text || '');
+  const url = value.match(/https?:\/\/\S+/i);
+  if (url) return url[0].replace(/[),.]+$/, '');
+  const repo = value.match(/\b([\w.-]+\/[\w.-]+)\b/);
+  if (repo && !repo[1].includes('://')) return repo[1];
+  const host = value.match(/\b((?:[a-z0-9-]+\.)+[a-z]{2,24})\b/i);
+  return host ? host[1] : null;
 }
 
 /** Run a tool and return a compact text block for the model. */
@@ -158,6 +175,8 @@ function reset() {
 }
 
 module.exports = {
+  TOOL_NAMES,
+  extractArg,
   diagnostics,
   guildInfo,
   roles,

@@ -48,7 +48,7 @@ module.exports = {
   name: 'warnings',
   description: "Show a member's warning history",
   category: 'moderation',
-  aliases: ['warns', 'history'],
+  aliases: ['ws', 'warns', 'history', 'hist'],
   usage: '<user>',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ModerateMembers],

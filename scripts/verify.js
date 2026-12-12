@@ -453,6 +453,18 @@ async function main() {
     if (saved !== undefined) process.env.AI_API_KEY = saved;
   });
 
+  check('uploaded emoji IDs persist in the database and resolve into tags', () => {
+    const emojis = require('../src/config/emojis');
+    const cache = require('../src/lib/emoji-cache');
+    const before = cache.all();
+    cache.save({ max_ok: { id: '123456789012345678', animated: true } });
+    emojis.resetAppEmojiCache();
+    assert.strictEqual(cache.count(), 1);
+    assert.strictEqual(emojis.emoji('ok', {}), '<a:max_ok:123456789012345678>');
+    cache.save(before);
+    emojis.resetAppEmojiCache();
+  });
+
   check('Groq keys switch endpoint and model automatically', () => {
     const ai = require('../src/lib/ai');
     const groq = ai.config({ AI_API_KEY: 'gsk_test123' });

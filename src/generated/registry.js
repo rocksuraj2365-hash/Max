@@ -8,9 +8,10 @@
  * delegates to a curated command — so a preset cannot skip a permission or hierarchy
  * check that the curated command performs.
  *
- * Discord allows 100 chat-input (slash) commands per scope, so the registry marks the
- * 987 generated commands as prefix-first and lets only the highest-priority ones
- * (`SLASH_BUDGET`) register as slash commands. All 1000 work as prefix commands.
+ * Presets are PREFIX-ONLY by design. Slash exposes exactly one curated command with
+ * real options (`/ban user reason dm delete_days`), never the reason-baked duplicates —
+ * 84 of them used to eat Discord's 100 slash slots and clutter the picker.
+ * Presets stay reachable as `!ban-spam @user` and are unaffected otherwise.
  */
 
 const { MODULES } = require('../handlers/automod');
@@ -186,23 +187,23 @@ function buildGenerated() {
       botPermissions: [require('discord.js').PermissionsBitField.Flags.ManageChannels],
       options: [REASON_OPTION],
       priority: slowmodePriorities.get(seconds) ?? 500,
-      slashEnabled: slowmodePriorities.has(seconds),
+      slashEnabled: false,
       execute: handlers.slowmodeSeconds(seconds),
     });
   }
 
   // --- Rule / reason catalogs ---------------------------------------------------
   const catalog = [
-    { prefix: 'warn', rules: WARN_RULES, handler: handlers.warnRule, startPriority: 60, slash: 20, label: (rule) => `Warn: ${rule.text}` },
-    { prefix: 'ban', rules: BAN_REASONS, handler: handlers.banReason, startPriority: 40, slash: 20, label: (rule) => `Ban: ${rule.text}` },
-    { prefix: 'kick', rules: KICK_REASONS, handler: handlers.kickReason, startPriority: 80, slash: 5, label: (rule) => `Kick: ${rule.text}` },
-    { prefix: 'mute', rules: MUTE_RULES, handler: handlers.muteRule, startPriority: 85, slash: 3, label: (rule) => `Mute 10m: ${rule.text}` },
-    { prefix: 'unban', rules: UNBAN_REASONS, handler: handlers.unbanReason, startPriority: 88, slash: 0, label: (rule) => `Unban: ${rule.text}` },
+    { prefix: 'warn', rules: WARN_RULES, handler: handlers.warnRule, startPriority: 60, label: (rule) => `Warn: ${rule.text}` },
+    { prefix: 'ban', rules: BAN_REASONS, handler: handlers.banReason, startPriority: 40, label: (rule) => `Ban: ${rule.text}` },
+    { prefix: 'kick', rules: KICK_REASONS, handler: handlers.kickReason, startPriority: 80, label: (rule) => `Kick: ${rule.text}` },
+    { prefix: 'mute', rules: MUTE_RULES, handler: handlers.muteRule, startPriority: 85, label: (rule) => `Mute 10m: ${rule.text}` },
+    { prefix: 'unban', rules: UNBAN_REASONS, handler: handlers.unbanReason, startPriority: 88, label: (rule) => `Unban: ${rule.text}` },
   ];
 
   for (const family of catalog) {
     family.rules.forEach((rule, index) => {
-      const slash = index < family.slash;
+      const slash = false; // presets never take a slash slot
       const isUnban = family.prefix === 'unban';
       add({
         name: `${family.prefix}-${rule.slug}`,
@@ -251,20 +252,14 @@ function normalise(commands, target) {
 function buildGeneratedRegistry({ curated = 0, total = TARGET_TOTAL, slashLimit = SLASH_LIMIT } = {}) {
   const generated = normalise(buildGenerated(), Math.max(0, total - curated));
 
-  const slashBudget = Math.max(0, slashLimit - curated);
-  const eligible = generated.filter((command) => command.slashEnabled).sort((a, b) => a.priority - b.priority);
-  const allowed = new Set(eligible.slice(0, slashBudget).map((command) => command.name));
-
-  const commands = generated.map((command) => ({
-    ...command,
-    slashEnabled: allowed.has(command.name),
-  }));
+  // No preset is slash-enabled: the slash picker shows the curated commands only.
+  const commands = generated.map((command) => ({ ...command, slashEnabled: false }));
 
   const stats = {
     generated: commands.length,
     slash: commands.filter((command) => command.slashEnabled).length,
     prefixOnly: commands.filter((command) => !command.slashEnabled).length,
-    slashBudget,
+    slashBudget: 0,
     families: [...new Set(commands.map((command) => command.name.split('-')[0]))],
   };
 

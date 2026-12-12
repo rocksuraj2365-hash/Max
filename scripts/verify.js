@@ -441,6 +441,22 @@ async function main() {
     noprefix.clear('g-cap');
   });
 
+  check('commands declare their own emoji so uploads are visible', () => {
+    const expected = {
+      ban: 'max_ban', kick: 'max_kick', timeout: 'max_timeout', warn: 'max_warn',
+      purge: 'max_case', lockdown: 'max_lock', unban: 'max_ok', warnings: 'max_rules',
+      automod: 'max_automod', setlog: 'max_webhook', noprefix: 'max_staff',
+      emojipack: 'max_spark', help: 'max_case', ping: 'max_star', ai: 'max_ai',
+    };
+    const files = walk(path.join(ROOT, 'src', 'commands'));
+    for (const [name, icon] of Object.entries(expected)) {
+      const file = files.find((entry) => path.basename(entry) === `${name}.js`);
+      assert.ok(file, `${name}.js not found`);
+      const source = fs.readFileSync(file, 'utf8');
+      assert.ok(source.includes(`emojiKey: '${icon}'`), `${name} does not use ${icon}`);
+    }
+  });
+
   check('AI client reports unconfigured state instead of throwing', async () => {
     const ai = require('../src/lib/ai');
     const saved = process.env.AI_API_KEY;

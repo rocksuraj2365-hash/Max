@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { REST, Routes } = require('discord.js');
 const { resetAppEmojiCache } = require('../config/emojis');
+const emojiCache = require('./emoji-cache');
 
 /**
  * Upload the bundled emoji pack as Discord *application emojis*.
@@ -14,7 +15,7 @@ const { resetAppEmojiCache } = require('../config/emojis');
  */
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets', 'emojis');
-const CACHE = path.join(process.cwd(), 'data', 'emojis.json');
+const CACHE = path.join(process.cwd(), 'data', 'emojis.json'); // legacy file, DB wins
 
 function manifest() {
   try {
@@ -25,17 +26,11 @@ function manifest() {
 }
 
 function readCache() {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(CACHE, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+  return emojiCache.all();
 }
 
 function writeCache(cache) {
-  fs.mkdirSync(path.dirname(CACHE), { recursive: true });
-  fs.writeFileSync(CACHE, JSON.stringify(cache, null, 2));
+  emojiCache.save(cache);
   resetAppEmojiCache();
 }
 

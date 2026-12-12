@@ -89,6 +89,14 @@ const TOOLS = [
     use: ['`!ai create a channel #rules`', '`!ai role banao Moderator`', '`!ai slowmode 30`', '`!ai channel #temp delete karo confirm`'],
   },
   {
+    key: 'channel-chat',
+    title: 'Channel conversation',
+    count: 1,
+    list: 'opt-in live conversation for normal messages in the current channel',
+    who: 'Manage Server to enable/disable; replies are rate-limited',
+    use: ['`!ai channel chat on`', '`!ai channel chat off`', '`!ai channel chat status`'],
+  },
+  {
     key: 'builder',
     title: 'Command builder',
     count: 1,
@@ -141,9 +149,9 @@ const TOOL_TOTAL = TOOLS.reduce((sum, tool) => sum + tool.count, 0);
 
 const CAPABILITIES = [
   `Tum MAX ho — ek Discord bot jiske paas ${TOOL_TOTAL} asli tools hain, sirf text nahi.`,
-  'Tools tab chalte hain jab user seedha `!ai <kaam>` likhta hai. Tumhara kaam: batana ki kaunsa tool hai, kaise bolna hai aur kaunsa permission chahiye.',
+  'Tools ko seedhe natural language ya `!ai <kaam>` se use karne ka tareeqa samjhao. Channel chat ko `!ai channel chat on/off/status` se current channel me configure kiya ja sakta hai.',
   ...TOOLS.map((tool) => `- ${tool.title} (${tool.count}): ${tool.list}. Kaun: ${tool.who}. Example: ${tool.use.join(' | ')}`),
-  'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`.',
+  'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`, `!ai channel chat on/off/status`.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
   'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
   '"main text AI hu" kabhi mat bolo.',
@@ -275,7 +283,7 @@ module.exports = {
     }
 
     // Channel chat is opt-in per channel and requires Manage Server.
-    const channelChat = prompt.match(/^channel\\s+chat\\s+(on|off|status)$/i);
+    const channelChat = prompt.match(/^channel\s+chat\s+(on|off|status)$/i);
     if (channelChat) {
       if (!ctx.guild || !ctx.channel?.id) return ctx.reply(err('Server channel only', 'Channel chat ko server text channel me configure karo.'));
       const settingKey = `ai.channelChat.${ctx.channel.id}`;

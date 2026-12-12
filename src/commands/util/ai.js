@@ -274,6 +274,31 @@ module.exports = {
       return ctx.reply(card({ tone: 'ok', emojiKey: 'max_chart', title: 'Daily limit updated', body: `${capped} answers/user/day`, footer: 'Env default: AI_DAILY_LIMIT' }));
     }
 
+    // Channel chat is opt-in per channel and requires Manage Server.
+    const channelChat = prompt.match(/^channel\\s+chat\\s+(on|off|status)$/i);
+    if (channelChat) {
+      if (!ctx.guild || !ctx.channel?.id) return ctx.reply(err('Server channel only', 'Channel chat ko server text channel me configure karo.'));
+      const settingKey = `ai.channelChat.${ctx.channel.id}`;
+      const enabled = Boolean(db.getConfig(ctx.guildId, settingKey, false));
+      if (channelChat[1].toLowerCase() === 'status') {
+        return ctx.reply(card({ tone: enabled ? 'ok' : 'neutral', emojiKey: 'max_ai', title: 'MAX channel chat', body: enabled ? 'Is channel me MAX normal messages ka jawab de sakta hai.' : 'Is channel me auto-chat off hai.', footer: 'Enable/disable: !ai channel chat on/off' }));
+      }
+      const permissionSet = ctx.memberPermissions || ctx.member?.permissions;
+      const canManage = Boolean(permissionSet?.has?.('ManageGuild') || owners.isOwner(ctx.author.id));
+      if (!canManage) return ctx.reply(err('Permission needed', '`Manage Server` chahiye channel chat enable/disable karne ke liye.'));
+      const next = channelChat[1].toLowerCase() === 'on';
+      db.setConfig(ctx.guildId, settingKey, next);
+      return ctx.reply(card({
+        tone: next ? 'ok' : 'warn',
+        emojiKey: 'max_ai',
+        title: next ? 'MAX is listening here' : 'MAX channel chat off',
+        body: next
+          ? 'Ab MAX is channel ke naye normal messages padhkar conversation me reply karega. Commands aur bot messages ignore honge; channel cooldown spam ko roke ga.'
+          : 'MAX ab is channel ke normal messages ka auto-reply nahi karega.',
+        footer: 'Manage Server • per-channel setting • !ai channel chat status',
+      }));
+    }
+
     // `!ai tools` — fixed answer, no model call.
     if (wantsTools(prompt)) {
       return ctx.reply(card({

@@ -33,6 +33,7 @@ function renderCases({ guildId, page, userId, requesterId }) {
 
   return card({
     tone: 'mod',
+    emojiKey: 'max_case',
     title: 'Recent cases',
     body: lines.join('\n\n'),
     footer: `${all.length} case${all.length === 1 ? '' : 's'} • page ${current}/${Math.ceil(all.length / PER_PAGE)}${userId ? ` • filtered to ${userId}` : ''}`,

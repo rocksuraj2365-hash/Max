@@ -517,8 +517,43 @@ async function main() {
     assert.strictEqual(command.fallbackAction('role banao Moderator').action, 'role_create');
     assert.strictEqual(command.fallbackAction('channel me message bhejo: hello everyone').params.text, ' hello everyone'.trim());
     assert.strictEqual(command.quickIntent('create a channel #rules').intent, 'act');
+    assert.strictEqual(command.quickIntent('calc 2+2').intent, 'terminal');
+    assert.strictEqual(command.quickIntent('github pe file banao sandbox/demo.py').intent, 'repo');
     assert.match(command.CAPABILITIES, /channel create/i);
     assert.match(command.CAPABILITIES, /Shell\/terminal nahi hai/i);
+  });
+
+  check('sandboxed terminal only runs allowlisted pure functions', async () => {
+    const pyterm = require('../src/lib/pyterm');
+    assert.deepStrictEqual(pyterm.COMMANDS, ['help', 'calc', 'hash', 'b64', 'json', 'uuid', 'rand', 'stats']);
+    const calc = await pyterm.run('calc 2 + 2 * 10');
+    assert.strictEqual(calc.ok, true);
+    assert.strictEqual(String(calc.output).trim(), '22');
+    const hash = await pyterm.run('hash hello');
+    assert.match(String(hash.output), /^sha256:[0-9a-f]{32}$/);
+    const blocked = pyterm.run('rm -rf /');
+    assert.strictEqual(blocked.ok, false);
+    const injection = await pyterm.run("calc __import__('os').system('id')");
+    assert.strictEqual(injection.ok, false);
+    assert.match(String(injection.output || injection.message), /only numbers|refused|failed/i);
+    const python = require('node:fs').readFileSync(require('node:path').join(ROOT, 'sandbox', 'terminal.py'), 'utf8');
+    for (const forbidden of ['subprocess', 'os.system', 'eval(', 'open(']) {
+      assert.ok(!python.includes(forbidden), `terminal.py must not contain ${forbidden}`);
+    }
+  });
+
+  check('GitHub writes are path-scoped and secret-aware', async () => {
+    const writer = require('../src/lib/repo-writer');
+    assert.strictEqual(writer.safePath('sandbox/demo.py'), 'sandbox/demo.py');
+    assert.strictEqual(writer.safePath('docs/x.md'), 'docs/x.md');
+    assert.strictEqual(writer.safePath('src/lib/db.js'), null);
+    assert.strictEqual(writer.safePath('sandbox/../src/x.js'), null);
+    const noToken = await writer.writeFile({ path: 'sandbox/a.py', content: 'print(1)', env: {} });
+    assert.strictEqual(noToken.reason, 'no-token');
+    const secret = await writer.writeFile({ path: 'sandbox/a.py', content: 'DISCORD_TOKEN=abc', env: { GITHUB_TOKEN: 'x' } });
+    assert.strictEqual(secret.reason, 'secret-in-content');
+    const badPath = await writer.writeFile({ path: 'src/index.js', content: 'x', env: { GITHUB_TOKEN: 'x' } });
+    assert.strictEqual(badPath.reason, 'path-not-allowed');
   });
 
   check('command builder maps requests to safe actions', () => {

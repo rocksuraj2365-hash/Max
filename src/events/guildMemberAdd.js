@@ -16,7 +16,7 @@ module.exports = {
       member.guild,
       'joinlog',
       ok('Member joined', `**${member.user.tag}** \`${member.id}\``, {
-        emojiKey: 'welcome',
+        emojiKey: 'heart',
         fields: [
           { name: 'Account age', value: formatDuration(accountAge) },
           { name: 'Members', value: String(member.guild.memberCount) },

@@ -12,7 +12,7 @@ module.exports = {
   description: 'Timeout a member for a duration (max 28 days)',
   category: 'moderation',
   aliases: ['m', 'mute', 'tm', 'to'],
-  usage: '<user> <duration> [reason]',
+  usage: '<user> <duration> [reason] [dm]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ModerateMembers],
   botPermissions: [PermissionsBitField.Flags.ModerateMembers],
@@ -20,6 +20,7 @@ module.exports = {
     { type: 'user', name: 'user', description: 'Member to timeout', required: true },
     { type: 'string', name: 'duration', description: 'e.g. 10m, 2h, 1d, 1w (max 28d)', required: true, maxLength: 12 },
     { type: 'string', name: 'reason', description: 'Why', required: false, maxLength: 400 },
+    { type: 'boolean', name: 'dm', description: 'DM the member the reason (default: yes)', required: false },
   ],
 
   async execute(ctx) {
@@ -40,6 +41,7 @@ module.exports = {
     }
 
     const reason = ctx.string(2) || ctx.rest(2) || 'No reason provided';
+    const dm = ctx.bool(3, true);
     const blocked = hierarchyError({
       actor: ctx.member,
       target: member,
@@ -49,7 +51,7 @@ module.exports = {
     });
     if (blocked) return ctx.reply(err('Cannot time out that member', blocked));
 
-    const dmSent = await user
+    const dmSent = !dm ? false : await user
       .send(
         warn(
           `You were timed out in ${ctx.guild.name}`,
@@ -86,7 +88,7 @@ module.exports = {
         extra: [
           `**Duration** ${formatDuration(ms)} (${fromNow(ms)})`,
           `**Case** #${caseId}`,
-          `**DM delivered** ${dmSent ? 'yes' : 'no'}`,
+          `**DM** ${dm ? (dmSent ? 'delivered' : 'failed') : 'disabled'}`,
         ],
       }),
     );

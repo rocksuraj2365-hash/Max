@@ -1,5 +1,5 @@
 {
-  "count": 42,
+  "count": 53,
   "emojis": {
     "max_mod": {
       "file": "31750moderatorroleicon-4.png",
@@ -27,9 +27,9 @@
       "bytes": 65320
     },
     "max_staff": {
-      "file": "Staff_Manager-22.png",
+      "file": "3081-staff.png",
       "animated": false,
-      "bytes": 15367
+      "bytes": 1411
     },
     "max_star": {
       "file": "Star-15.png",
@@ -187,9 +187,9 @@
       "bytes": 79633
     },
     "max_ticket": {
-      "file": "251031-admissiontickets.gif",
+      "file": "560905-maketicket.gif",
       "animated": true,
-      "bytes": 88816
+      "bytes": 39840
     },
     "max_scissors": {
       "file": "23541-scissors.gif",
@@ -210,6 +210,61 @@
       "file": "117925-pencil.gif",
       "animated": true,
       "bytes": 155171
+    },
+    "max_sword": {
+      "file": "511996-katanaicon.gif",
+      "animated": true,
+      "bytes": 47282
+    },
+    "max_nuke": {
+      "file": "13239-nuke.gif",
+      "animated": true,
+      "bytes": 140642
+    },
+    "max_cross": {
+      "file": "99774-cross-animated.gif",
+      "animated": true,
+      "bytes": 104956
+    },
+    "max_antinuke": {
+      "file": "86717-security-filter.png",
+      "animated": false,
+      "bytes": 5334
+    },
+    "max_automod": {
+      "file": "17359-botsettings.png",
+      "animated": false,
+      "bytes": 13419
+    },
+    "max_moderator": {
+      "file": "96568-moderator.png",
+      "animated": false,
+      "bytes": 12523
+    },
+    "max_rules": {
+      "file": "81434-greenrules.png",
+      "animated": false,
+      "bytes": 3245
+    },
+    "max_report": {
+      "file": "4645-report-message.png",
+      "animated": false,
+      "bytes": 3412
+    },
+    "max_webhook": {
+      "file": "7970-integrations-webhooks.png",
+      "animated": false,
+      "bytes": 11563
+    },
+    "max_ai": {
+      "file": "6951-premium-bot.png",
+      "animated": false,
+      "bytes": 4248
+    },
+    "max_verified": {
+      "file": "2708-verified.png",
+      "animated": false,
+      "bytes": 8928
     }
   }
 }

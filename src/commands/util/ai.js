@@ -86,6 +86,17 @@ module.exports = {
 
     if (wantsStatus(prompt)) {
       const used = getUsage(ctx.guildId, ctx.author.id);
+      const which = searchLib.provider();
+      const keyOk = which ? searchLib.keyLooksValid(which, process.env[searchLib.ENV_KEY[which]]) : false;
+      let live = null;
+      if (which && keyOk && (ctx.isOwner || require('../../lib/owners').isOwner(ctx.author.id))) {
+        const startedAt = Date.now();
+        const probe = await searchLib.search('discord', { limit: 1 });
+        live = probe.ok
+          ? `ok — ${Date.now() - startedAt}ms, "${cut(probe.results[0]?.title || '', 40)}"`
+          : `failed — ${searchLib.explain(probe)}`;
+      }
+
       return ctx.reply(
         card({
           tone: aiLib.configured() ? 'ok' : 'warn',
@@ -93,7 +104,12 @@ module.exports = {
           title: 'AI status',
           body: aiLib.configured() ? `Ready — ${aiLib.config().provider} • \`${aiLib.config().model}\`` : 'Not configured — `AI_API_KEY` missing.',
           fields: [
-            { name: 'Web search', value: searchLib.provider() ? `${searchLib.provider()} ready` : 'off (add BRAVE_API_KEY)' },
+            {
+              name: 'Web search',
+              value: which
+                ? `${which} ${keyOk ? 'key set' : 'key looks wrong'}${live ? ` • live test: ${live}` : ''}`
+                : 'off — `TAVILY_API_KEY` daalo (free)',
+            },
             { name: 'Your usage today', value: `${used}/${dailyLimit(ctx.guildId)} — ${bar((used / dailyLimit(ctx.guildId)) * 100)}` },
             { name: 'Threads', value: `${threads.count()} reply threads live` },
           ],

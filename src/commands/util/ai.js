@@ -7,6 +7,7 @@ const searchLib = require('../../lib/search');
 const threads = require('../../lib/ai-threads');
 const ops = require('../../lib/ops');
 const builder = require('../../lib/command-builder');
+const actions = require('../../lib/actions');
 const tools = require('../../lib/tools');
 const owners = require('../../lib/owners');
 
@@ -52,6 +53,8 @@ function wantsLimit(text) {
 /** Fast path: obvious build/list/delete requests skip the classifier round-trip. */
 function quickIntent(text) {
   const t = String(text || '').toLowerCase();
+  if (/channel|role|slowmode|nickname/.test(t) && ACTION_VERBS.test(t)) return { intent: 'act' };
+  if (/(bhej|bhejo|send|post)\b/.test(t) && /channel|me\b/.test(t)) return { intent: 'act' };
   if (/^list\b|kitni command|commands? (list|dikhao)|custom commands? dikhao/.test(t)) return { intent: 'list' };
   if (/delete.*command|command.*delete|hata do.*command/.test(t)) return { intent: 'delete' };
   if (/(command|cmd)\b.{0,25}\b(banao|bana|bana do|create|make|likho)|^banao\b|aisa command|ek command (jo|banao)|code likh/.test(t)) return { intent: 'build' };
@@ -60,10 +63,22 @@ function quickIntent(text) {
 
 const CLASSIFIER = [
   'Classify a Discord message for a moderation bot.',
-  'Reply with ONLY JSON: {"intent":"chat|build|list|delete","name":"optional-command-name"}',
+  'Reply with ONLY JSON: {"intent":"chat|build|list|delete|act","name":"optional-command-name"}',
   'build = the user wants a new custom command created (e.g. "make a command that posts rules").',
+  'act = the user wants a real Discord action now (create/delete a channel, create/rename a role, slowmode, nickname, send a message).',
   'list = wants to see existing custom commands. delete = wants one removed. chat = everything else.',
 ].join(' ');
+
+const CAPABILITIES = [
+  'Tum MAX ho — ek Discord bot jo sach me kaam kar sakta hai, sirf text nahi.',
+  'Discord actions jo tumhare paas hain (permission ke saath): channel create/delete/slowmode,',
+  'role create/rename/add/remove, nickname change, channel me message bhejna, member moderation',
+  '(warn/timeout/kick/ban), custom command banana, aur read-only tools: https fetch, DNS lookup, GitHub repo info.',
+  'Web search bhi hai. Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya.',
+  'Jab user kuch karne ko bole, to bolo ki tum kar sakte ho aur kaunsa permission chahiye — "main text AI hu" mat bolo.',
+].join(' ');
+
+const ACTION_VERBS = /\b(banao|bana\s*do|bana\s*de|create|make|add|rename|badlo|badal|delete|hatao?|remove|slowmode|nickname|bhej|bhejo|send|post|karo)\b/i;
 
 const DELETE_VERB = /\b(delete|remove|hatao?|mita|band karo)\b/i;
 const STOPWORDS = new Set(['bana', 'banao', 'banaao', 'bana', 'do', 'de', 'dedo', 'karo', 'karde', 'command', 'cmd', 'new', 'create', 'make', 'kar', 'de', 'dena']);
@@ -86,6 +101,62 @@ async function classify(text) {
     }
   }
   return { intent: 'chat' };
+}
+
+/** Deterministic action parser: works with no AI at all. */
+function fallbackAction(text) {
+  const raw = String(text || '');
+  const t = raw.toLowerCase();
+  const quoted = raw.match(/["'`]#?([\w\s-]{2,40})["'`]/)?.[1];
+  const hash = raw.match(/#([\w-]{2,40})/)?.[1];
+  const name = (quoted || hash || '').trim();
+
+  if (/channel/.test(t)) {
+    if (/(delete|hatao|remove)/.test(t)) return { action: 'channel_delete', params: { name, confirm: /confirm/.test(t) } };
+    if (/(banao|bana|create|make)/.test(t)) return { action: 'channel_create', params: { name: name || 'new-channel', type: /voice|vc/.test(t) ? 'voice' : 'text' } };
+  }
+  if (/role/.test(t)) {
+    if (/(rename|naam badl|badlo)/.test(t)) return { action: 'role_rename', params: { name: name || '' } };
+    if (/(banao|bana|create|make)/.test(t)) return { action: 'role_create', params: { name: name || 'new-role' } };
+    if (/(add|de do|de|give)/.test(t)) return { action: 'role_add', params: {} };
+    if (/(remove|hatao|le lo)/.test(t)) return { action: 'role_remove', params: {} };
+  }
+  if (/slowmode/.test(t)) {
+    const seconds = Number((raw.match(/(\d{1,5})\s*(s|sec|secs|second|m|min)?/i) || [])[1]);
+    const unit = /m|min/i.test((raw.match(/(\d{1,5})\s*(m|min)/i) || [])[0] || '') ? 60 : 1;
+    return { action: 'slowmode', params: { seconds: (seconds || 10) * unit } };
+  }
+  if (/nickname/.test(t)) return { action: 'nickname', params: {} };
+  if (/(bhej|bhejo|send|post)/.test(t)) {
+    const parts = raw.split(/[:：]/);
+    const text2 = (parts.length > 1 ? parts.slice(1).join(':') : raw.replace(/^.*?\b(bhej\w*|send|post)\b\s*/i, '')).trim();
+    return { action: 'say', params: { text: text2.slice(0, 500) } };
+  }
+  return null;
+}
+
+const ACTION_SYSTEM = [
+  'Turn the request into ONE Discord action.',
+  `Allowed actions and params: ${Object.entries(actions.ACTIONS).map(([key, spec]) => `${key}(${spec.params.join(', ')})`).join('; ')}.`,
+  'Reply with ONLY JSON: {"action":"channel_create","params":{"name":"rules","type":"text"}}',
+  'If the request needs something destructive, include "confirm":true only when the user said confirm.',
+  'If it is not an action, reply {"action":null}.',
+].join(' ');
+
+async function planAction(text) {
+  const quick = fallbackAction(text);
+  if (quick) return quick;
+  if (!aiLib.configured()) return null;
+  const result = await aiLib.ask({ system: ACTION_SYSTEM, prompt: String(text).slice(0, 600), temperature: 0, maxTokens: 200 });
+  if (!result.ok) return null;
+  const match = result.text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]);
+    return parsed?.action ? { action: parsed.action, params: parsed.params || {} } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** "make me a command" / "code likho" → actually build it, don't dump code. */
@@ -133,6 +204,24 @@ module.exports = {
     if (intent.intent !== 'chat') {
       if (!ctx.guild) return ctx.reply(err('Server only', 'Custom commands sirf server me ban sakte hain.'));
       const allowed = ctx.member?.permissions?.has?.('ManageGuild') || owners.isOwner(ctx.author.id);
+      if (intent.intent === 'act') {
+        const plan = await planAction(prompt);
+        if (!plan) {
+          return ctx.reply(card({
+            tone: 'info',
+            emojiKey: 'max_automod',
+            title: 'Kya karun?',
+            body: 'Batao kaunsa kaam — jaise "create a channel #rules", "role banao Moderator", "slowmode 30", "channel me message bhejo: hello".',
+            fields: [{ name: 'Actions', value: Object.keys(actions.ACTIONS).join(', ') }],
+          }));
+        }
+        const result = await actions.run(plan.action, plan.params, ctx, { isOwner: owners.isOwner(ctx.author.id) });
+        return ctx.reply(
+          result.ok
+            ? card({ tone: 'ok', emojiKey: 'max_spark', title: 'Done', body: result.message, footer: `${ctx.author.tag} • action logged` })
+            : card({ tone: 'error', emojiKey: 'max_error', title: 'Nahi ho paya', body: result.message, footer: 'Permission ya role position check karo' }),
+        );
+      }
       if (intent.intent === 'list') return ctx.reply(await builder.listCommands(ctx));
       if (intent.intent === 'delete') {
         if (!allowed) return ctx.reply(err('Permission needed', '`Manage Server` chahiye.'));
@@ -288,7 +377,7 @@ module.exports = {
       }
     }
 
-    const result = await aiLib.ask({ prompt: question, history: prior });
+    const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}` });
     if (!result.ok) return ctx.reply(err('AI could not answer', aiLib.explain(result)));
 
     const turns = [...prior, { role: 'user', content: prompt }, { role: 'assistant', content: result.text }].slice(-8);
@@ -325,6 +414,9 @@ module.exports = {
   wantsCommand,
   quickIntent,
   classify,
+  fallbackAction,
+  planAction,
+  CAPABILITIES,
   wantsLimit,
   wantsWeb,
   wantsStatus,

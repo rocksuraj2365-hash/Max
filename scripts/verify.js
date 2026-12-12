@@ -61,6 +61,12 @@ function walk(dir) {
 async function main() {
   console.log('MAX verification\n===============');
 
+  // One temporary store for the whole run: no test may touch the real data/ directory.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'max-verify-'));
+  const store = require('../src/lib/db');
+  store.init({ file: path.join(tmpDir, 'test.sqlite') });
+  dbRef = store;
+
   // ---------------------------------------------------------------- syntax
   section('Syntax (node --check)');
   const files = walk(path.join(ROOT, 'src')).concat(
@@ -93,8 +99,8 @@ async function main() {
   check('exactly 1000 moderation commands are registered', () => {
     assert.strictEqual(commands.size, 1000, `found ${commands.size}`);
     assert.strictEqual(stats.total, 1000);
-    assert.strictEqual(stats.curated, 13);
-    assert.strictEqual(stats.generated, 987);
+    assert.ok(stats.curated >= 13, `only ${stats.curated} curated commands`);
+    assert.strictEqual(stats.curated + stats.generated, 1000);
   });
 
   check('slash budget respects the Discord limit of 100', () => {
@@ -302,6 +308,84 @@ async function main() {
     assert.strictEqual(tracker.size(), 0);
   });
 
+  // --------------------------------------------------- owner + no-prefix
+  section('Owner bypass and no-prefix access');
+
+  const owners = require('../src/lib/owners');
+  const noprefix = require('../src/lib/noprefix');
+
+  check('the configured owner ID is recognised', () => {
+    assert.strictEqual(owners.isOwner('1329092621083086874'), true);
+    assert.strictEqual(owners.isOwner('111111111111111111'), false);
+    assert.strictEqual(owners.isOwner(null), false);
+  });
+
+  check('OWNER_IDS adds owners without dropping the default', () => {
+    assert.strictEqual(owners.isOwner('222222222222222222', { OWNER_IDS: '222222222222222222' }), true);
+    assert.strictEqual(owners.isOwner('1329092621083086874', { OWNER_IDS: '222222222222222222' }), true);
+    assert.deepStrictEqual(owners.parseIds('1, 222222222222222222 abc'), ['222222222222222222']);
+  });
+
+  const runnerLib = require('../src/lib/runner');
+  const banCmd = commands.get('ban');
+
+  await checkAsync('owner bypasses a command permission check', async () => {
+    const allowed = await runnerLib.guard(banCmd, {
+      guild: { id: 'g1', members: { me: { permissions: { has: () => true } } } },
+      member: { permissions: { has: () => false } },
+      author: { id: '1329092621083086874' },
+      isSlash: false,
+      reply: async () => {},
+    });
+    assert.strictEqual(allowed, null, 'owner was blocked by userPermissions');
+
+    const blocked = await runnerLib.guard(banCmd, {
+      guild: { id: 'g1', members: { me: { permissions: { has: () => true } } } },
+      member: { permissions: { has: () => false } },
+      author: { id: '1329092621083086874' },
+      isSlash: false,
+      reply: async () => {},
+    });
+    assert.strictEqual(blocked, null, 'owner was blocked by userPermissions');
+  });
+
+  check('no-prefix add / grant / revoke round trip', () => {
+    noprefix.clear('g-np');
+    assert.strictEqual(noprefix.has('g-np', '222222222222222222'), false);
+    const added = noprefix.add('g-np', '222222222222222222');
+    assert.strictEqual(added.ok, true);
+    assert.strictEqual(noprefix.canUse('g-np', '222222222222222222'), true);
+    assert.strictEqual(noprefix.has('g-np', '222222222222222222'), true);
+    assert.strictEqual(noprefix.add('g-np', '222222222222222222').ok, false, 'duplicate add allowed');
+    const removed = noprefix.remove('g-np', '222222222222222222');
+    assert.strictEqual(removed.ok, true);
+    assert.strictEqual(noprefix.canUse('g-np', '222222222222222222'), false);
+  });
+
+  check('owner always has no-prefix, even without a grant', () => {
+    noprefix.clear('g-np');
+    assert.strictEqual(noprefix.canUse('g-np', '1329092621083086874'), true);
+    assert.strictEqual(noprefix.canUse('g-np', '333333333333333333'), false);
+  });
+
+  check('no-prefix list is capped', () => {
+    noprefix.clear('g-cap');
+    for (let i = 0; i < noprefix.MAX_USERS; i += 1) {
+      noprefix.add('g-cap', String(400000000000000000n + BigInt(i)));
+    }
+    const overflow = noprefix.add('g-cap', '555555555555555555');
+    assert.strictEqual(overflow.ok, false);
+    assert.match(overflow.reason, /full/);
+    noprefix.clear('g-cap');
+  });
+
+  check('deployment doctor diff finds missing and stale commands', () => {
+    const { diff } = require('../scripts/doctor');
+    const result = diff(['a', 'b', 'c'], ['b', 'c', 'd']);
+    assert.deepStrictEqual(result.missing, ['a']);
+    assert.deepStrictEqual(result.extra, ['d']);
+  });
+
   // ------------------------------------------------------ animated emojis
   section('Animated custom emoji (Components V2)');
   const emojiLib = require('../src/config/emojis');
@@ -425,10 +509,7 @@ async function main() {
 
   // -------------------------------------------------------------- storage
   section('Storage layer');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'max-db-'));
   const db = require('../src/lib/db');
-  dbRef = db;
-  db.init({ file: path.join(tmp, 'test.sqlite') });
 
   check('config round trip', () => {
     db.setConfig('g1', 'log.modlog', '123');

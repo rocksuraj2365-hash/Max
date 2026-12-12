@@ -20,7 +20,7 @@ function trimMap(map, max = MAX_CHANNELS) {
   map.delete(first);
 }
 
-function isCommand(message) {
+function isCommand(message, client) {
   const content = String(message.content || '').trim();
   const prefix = process.env.PREFIX || '!';
   return Boolean(content && (content.startsWith(prefix) || new RegExp(`^<@!?\\d+>\\s*`).test(content)));
@@ -60,7 +60,7 @@ async function handle(client, message) {
     return true;
   }
 
-  if (!channelChatEnabled(message) || isCommand(message)) return false;
+  if (!channelChatEnabled(message) || isCommand(message, client)) return false;
 
   const now = Date.now();
   const channelId = String(message.channel.id);

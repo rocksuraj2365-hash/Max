@@ -17,7 +17,7 @@ module.exports = {
   name: 'setlog',
   description: 'Choose which channel receives each kind of log',
   category: 'config',
-  aliases: ['setlogs'],
+  aliases: ['logs', 'setlogs', 'lg'],
   usage: '<type> <channel|clear>',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ManageGuild],

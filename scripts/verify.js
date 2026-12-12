@@ -546,6 +546,15 @@ async function main() {
     assert.strictEqual(command.wantsReset('reset'), true);
   });
 
+  check('search keys are sanity-checked before use', () => {
+    const search = require('../src/lib/search');
+    assert.strictEqual(search.keyLooksValid('tavily', 'tvly-abc123456789012345'), true);
+    assert.strictEqual(search.keyLooksValid('tavily', 'short'), false);
+    assert.strictEqual(search.keyLooksValid('searx', 'https://searx.example.com'), true);
+    assert.strictEqual(search.keyLooksValid('searx', 'searx.example.com'), false);
+    assert.strictEqual(search.keyLooksValid('serper', 'x'.repeat(24)), true);
+  });
+
   check('daily AI limit is configurable per server and by env', () => {
     const command = commands.get('ai');
     assert.strictEqual(command.wantsLimit('limit 200'), true);

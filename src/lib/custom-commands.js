@@ -16,21 +16,41 @@ const MAX_PER_GUILD = 50;
 const NAME_RE = /^[a-z0-9_-]{2,20}$/;
 const TEMPLATE_MAX = 500;
 
-const SAFE_ACTIONS = Object.freeze({
-  say: 'Send a fixed message',
-  serverinfo: 'Show server statistics',
-  userinfo: 'Show a member profile (id, joined, roles)',
-  avatar: 'Show a member avatar',
-  ai: 'Answer using the AI model',
-  search: 'Search the web and summarise',
-  ping: 'Show gateway latency',
-  poll: 'Post a simple yes/no prompt',
+/**
+ * Every custom command maps to one of these actions.
+ * `permissions` = what the CREATOR must already have. A member cannot build a command that
+ * outranks their own permissions; the owner bypasses this (see `maker` in validate()).
+ * `destructive` actions are real moderation — they delegate to the curated command.
+ */
+const ACTIONS = Object.freeze({
+  say: { label: 'Send a fixed message', permissions: ['SendMessages'], params: ['template'] },
+  serverinfo: { label: 'Show server statistics', permissions: [] },
+  userinfo: { label: 'Show a member profile (id, joined, roles)', permissions: ['ModerateMembers'], params: ['user?'] },
+  avatar: { label: 'Show a member avatar', permissions: [], params: ['user?'] },
+  ping: { label: 'Show gateway latency', permissions: [] },
+  poll: { label: 'Post a yes/no poll', permissions: ['SendMessages'], params: ['template'] },
+  ai: { label: 'Answer using the AI model', permissions: ['SendMessages'], params: ['prompt'] },
+  search: { label: 'Search the web and summarise', permissions: ['SendMessages'], params: ['query'] },
+  warn: { label: 'Warn a member (curated /warn)', permissions: ['ModerateMembers'], params: ['user', 'reason'], destructive: true, preset: 'warn' },
+  timeout: { label: 'Timeout a member (curated /timeout)', permissions: ['ModerateMembers'], params: ['user', 'duration'], destructive: true, preset: 'timeout' },
+  kick: { label: 'Kick a member (curated /kick)', permissions: ['KickMembers'], params: ['user', 'reason'], destructive: true, preset: 'kick' },
+  ban: { label: 'Ban a member (curated /ban)', permissions: ['BanMembers'], params: ['user', 'reason'], destructive: true, preset: 'ban' },
+  purge: { label: 'Delete recent messages (curated /purge)', permissions: ['ManageMessages'], params: ['amount', 'user?'], destructive: true, preset: 'purge' },
+  slowmode: { label: 'Set channel slowmode (curated /slowmode)', permissions: ['ManageChannels'], params: ['seconds'], destructive: true, preset: 'slowmode' },
 });
 
+/** Never creatable, whatever permissions the maker has. */
+const HARD_BLOCKED = ['eval', 'exec', 'shell', 'spawn', 'token', 'credential', 'rm -rf'];
+
+const SAFE_ACTIONS = Object.freeze(
+  Object.keys(ACTIONS).reduce((acc, key) => {
+    acc[key] = ACTIONS[key].label;
+    return acc;
+  }, {}),
+);
+
 const BLOCKED = [
-  'ban', 'kick', 'purge', 'clear', 'delete', 'remove', 'wipe', 'nuke', 'raid', 'lockdown', 'lock',
-  'mute', 'timeout', 'warn', 'role', 'permission', 'admin', 'eval', 'exec', 'shell', 'spawn',
-  'token', 'webhook create', 'mass', 'unban', 'slowmode', 'shutdown', 'restart',
+  'eval', 'exec', 'shell', 'spawn', 'token', 'credential', 'rm -rf',
 ];
 
 const key = (guildId) => `custom.${guildId}`;
@@ -51,10 +71,26 @@ function blockedReason(text) {
   return hit ? `“${hit}” destructive hai — custom command se moderation action allow nahi hai.` : null;
 }
 
-function validate({ guildId, name, action, template, description, commands = null }) {
+/** Permissions the maker is missing for an action (owner bypasses). */
+function missingPermissions(action, maker) {
+  const spec = ACTIONS[action];
+  if (!spec) return ['unknown-action'];
+  if (!spec.permissions.length) return [];
+  if (maker?.isOwner) return [];
+  const held = maker?.permissions;
+  if (!held || typeof held.has !== 'function') return ['unknown'];
+  return spec.permissions.filter((name) => !held.has(name));
+}
+
+function validate({ guildId, name, action, template, description, commands = null, maker = null }) {
   const cleanName = String(name || '').toLowerCase().trim();
   if (!NAME_RE.test(cleanName)) return { ok: false, reason: 'Naam 2-20 chars, sirf a-z 0-9 _ - ho sakta hai.' };
-  if (!SAFE_ACTIONS[action]) return { ok: false, reason: `Action allowlist me nahi hai. Allowed: ${Object.keys(SAFE_ACTIONS).join(', ')}` };
+  if (!ACTIONS[action]) return { ok: false, reason: `Action allowlist me nahi hai. Allowed: ${Object.keys(ACTIONS).join(', ')}` };
+  // No maker = trusted internal call (tests, migrations): skip the gate.
+  const missing = maker ? missingPermissions(action, maker) : [];
+  if (missing.length) {
+    return { ok: false, reason: `Tumhare paas ${missing.join(', ')} nahi hai — is action ka command nahi bana sakte.` };
+  }
   if (commands && commands.has(cleanName)) return { ok: false, reason: `\`${cleanName}\` pehle se built-in command hai.` };
   if (find(guildId, cleanName)) return { ok: false, reason: `\`${cleanName}\` already exists.` };
   const text = String(template || '').slice(0, TEMPLATE_MAX);
@@ -62,7 +98,16 @@ function validate({ guildId, name, action, template, description, commands = nul
   const blocked = blockedReason(`${cleanName} ${description || ''} ${text}`);
   if (blocked) return { ok: false, reason: blocked };
   if (list(guildId).length >= MAX_PER_GUILD) return { ok: false, reason: `Limit ${MAX_PER_GUILD} custom commands per server.` };
-  return { ok: true, spec: { name: cleanName, action, template: text, description: String(description || '').slice(0, 100) } };
+  return {
+    ok: true,
+    spec: {
+      name: cleanName,
+      action,
+      template: text,
+      description: String(description || '').slice(0, 100),
+      destructive: Boolean(ACTIONS[action].destructive),
+    },
+  };
 }
 
 function create({ guildId, spec, authorId }) {
@@ -110,6 +155,25 @@ async function execute(spec, ctx) {
       const result = await aiLib.ask({ prompt: spec.template });
       return result.ok ? card({ tone: 'info', emojiKey: 'max_ai', title: spec.name, body: result.text.slice(0, 3400) }) : card({ tone: 'error', title: 'AI failed', body: aiLib.explain(result) });
     }
+    case 'warn':
+    case 'timeout':
+    case 'kick':
+    case 'ban':
+    case 'purge':
+    case 'slowmode': {
+      // Destructive custom commands re-run the curated command, so hierarchy, reason,
+      // confirmation and case recording all still apply.
+      const { preset } = require('../generated/handlers');
+      const argsFor = {
+        warn: () => [ctx.arg(0), spec.template || 'Custom command'],
+        timeout: () => [ctx.arg(0), spec.template || '10m', 'Custom command'],
+        kick: () => [ctx.arg(0), spec.template || 'Custom command'],
+        ban: () => [ctx.arg(0), spec.template || 'Custom command', 0],
+        purge: () => [Number(spec.template) || 10, ctx.arg(0) ?? null, 'Custom command', true],
+        slowmode: () => [Number(spec.template) || 30, 'Custom command'],
+      }[spec.action];
+      return preset(ACTIONS[spec.action].preset, argsFor)(ctx);
+    }
     case 'search': {
       const searchLib = require('./search');
       const query = spec.template;
@@ -124,7 +188,10 @@ async function execute(spec, ctx) {
 }
 
 module.exports = {
+  ACTIONS,
   SAFE_ACTIONS,
+  HARD_BLOCKED,
+  missingPermissions,
   BLOCKED,
   MAX_PER_GUILD,
   NAME_RE,

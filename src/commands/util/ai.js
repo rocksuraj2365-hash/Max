@@ -5,6 +5,7 @@ const { card, err, warn, cut, bar } = require('../../lib/cards');
 const aiLib = require('../../lib/ai');
 const searchLib = require('../../lib/search');
 const threads = require('../../lib/ai-threads');
+const ops = require('../../lib/ops');
 
 const DEFAULT_DAILY_LIMIT = 40;
 const history = new Map();
@@ -146,6 +147,21 @@ module.exports = {
       if (found.ok) {
         sources = found.results;
         question = [`Sawaal: ${prompt}`, 'In results ko use karo, [1] [2] se cite karo, short rakho.', searchLib.asContext(found)].join('\n\n');
+      }
+    }
+
+    // Read-only ops: the model gets the bot's real state when the question asks for it.
+    const tool = ops.detectTool(prompt);
+    if (tool) {
+      const data = ops.run(tool, { client: ctx.client, guild: ctx.guild, memberId: ctx.author.id });
+      if (data) {
+        question = [
+          `Sawaal: ${prompt}`,
+          'Neeche bot ki asli state hai (read-only). Isi ke hisaab se jawab do, short rakho.',
+          '```json',
+          String(data).slice(0, 2500),
+          '```',
+        ].join('\n');
       }
     }
 

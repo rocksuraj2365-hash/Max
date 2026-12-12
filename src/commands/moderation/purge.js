@@ -105,6 +105,7 @@ module.exports = {
           ...(skipped ? [{ name: 'Skipped', value: `${skipped} (older than 14 days or pinned)` }] : []),
           { name: 'Reason', value: reason },
         ],
+        emojiKey: 'max_case',
         footer: `Purged by ${ctx.author.tag}`,
       }),
     );

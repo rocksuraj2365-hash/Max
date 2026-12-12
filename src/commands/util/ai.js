@@ -139,6 +139,7 @@ module.exports = {
         tone: 'info',
         title: 'MAX AI',
         body: cut(result.text, 3400),
+        emojiKey: 'max_ai',
         footer: `${result.model} • ${count}/${DAILY_LIMIT} today • asked by ${ctx.author.tag}`,
       }),
     );

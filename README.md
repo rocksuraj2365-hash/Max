@@ -7,7 +7,7 @@ configurable logging and a real test harness.
 - **Runtime:** Node.js 20+, discord.js v14, CommonJS
 - **Storage:** SQLite (`better-sqlite3`) with an automatic JSON-file fallback
 - **UI:** Components V2 only (`MessageFlags.IsComponentsV2`) — no legacy embeds
-- **Tests:** `npm run verify` — 1,174 checks, no live Discord needed
+- **Tests:** `npm run verify` — 1,176 checks, no live Discord needed
 
 > **Why 16 slash and 984 prefix-only?** Discord caps an app at **100 chat-input commands per
 > scope**, but a clean picker beats a full one. Slash is reserved for the **curated** commands —
@@ -206,8 +206,8 @@ It also proves owner bypass, the no-prefix add/remove/cap flow, and the doctor's
 ## Animated custom emoji
 
 **The 25-icon pack** (11 animated) is mapped in `src/config/emoji-pack.js`. `src/config/emojis.js`
-declares **60 slots** (36 semantic keys plus the pack), each with a name, an `EMOJI_<KEY>` ID/tag
-hint, an `_ANIMATED` override and a Unicode fallback.
+declares **32 approved slots**, each with a name, an `EMOJI_<KEY>` ID/tag hint, an `_ANIMATED`
+override and a Unicode fallback. Anything outside that allowlist fails the build.
 
 **Licence.** The bundled icons are collected from emoji.gg under its **Basic Licence**: free use
 inside a Discord server and in a free bot is allowed, **commercial use is not**. Shipping MAX as a
@@ -226,6 +226,11 @@ gifsicle -O3 --lossy=40 in.gif -o out.gif          # the manual alternative
 ```
 
 `npm run verify` fails if any bundled asset exceeds the budget.
+
+**The icon vocabulary and every slot are documented in [`docs/EMOJI_MAP.md`](docs/EMOJI_MAP.md)** —
+name, glyph, colour, where it renders and the `EMOJI_<KEY>` variable. The palette is fixed to five
+accents (blurple `#5865F2`, emerald `#2ECC71`, red `#ED4245`, gold `#F5B942`, amber `#F0B232`) and
+the style gate is flat-geometric only — meme/anime icons are rejected by `npm run verify`.
 
 **Layout rule: animation is a signal, not decoration.** Animated slots are reserved for outcomes —
 success, error, ban/kick/timeout, premium, giveaway, welcome, verify, rank. Navigation stays

@@ -1,13 +1,15 @@
 'use strict';
 
-/** One palette for the whole bot. */
+/** One palette for the whole bot — brighter, Discord-native tones. */
 const COLORS = Object.freeze({
-  ok: 0x2ecc71,
-  error: 0xe74c3c,
-  warn: 0xf1c40f,
-  info: 0x5865f2,
-  mod: 0x9b59b6,
-  neutral: 0x2b2d31,
+  ok: 0x23a55a, // green
+  error: 0xf23f43, // red
+  warn: 0xf0b232, // amber
+  info: 0x5865f2, // blurple
+  mod: 0xa78bfa, // violet
+  neutral: 0x4e5058, // grey
+  premium: 0xff73fa, // pink
+  boost: 0xeb459e,
 });
 
 const TONES = Object.freeze(Object.keys(COLORS));

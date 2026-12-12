@@ -21,6 +21,9 @@ function permissionLabel(flag) {
 
 /** Checks that apply to every command, both entry points. */
 async function guard(command, ctx) {
+  if (command.ownerOnly && !isOwner(ctx.author?.id)) {
+    return err('Owner only', 'That command is reserved for the bot owner.');
+  }
   if (command.guildOnly && !ctx.guild) {
     return err('Server only', 'That command only works inside a server.');
   }

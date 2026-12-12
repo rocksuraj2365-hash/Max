@@ -252,6 +252,70 @@ function wantsReset(text) {
   return /^(reset|clear|bhool jao)$/i.test(String(text).trim());
 }
 
+// These are real callable Groq/OpenAI-compatible function tools. The model proposes;
+// this process validates, permission-checks and executes every operation locally.
+const AI_FUNCTION_TOOLS = [
+  { type: 'function', function: { name: 'get_bot_diagnostics', description: 'Read MAX bot health, runtime and configured feature status. Never returns secret values.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
+  { type: 'function', function: { name: 'get_server_overview', description: 'Read basic information about the current Discord server.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
+  { type: 'function', function: { name: 'list_channels', description: 'List channels in the current Discord server.', parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 25 } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'list_roles', description: 'List roles in the current Discord server.', parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 25 } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'get_recent_mod_cases', description: 'Read recent moderation case records from the current server.', parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 20 } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'search_web', description: 'Search the web for current information. Returns real search results when a provider is configured.', parameters: { type: 'object', properties: { query: { type: 'string', minLength: 2, maxLength: 300 } }, required: ['query'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
+];
+
+async function runAiTool(name, args, ctx) {
+  const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+  switch (name) {
+    case 'get_bot_diagnostics':
+      return { ok: true, data: ops.diagnostics(ctx.client) };
+    case 'get_server_overview':
+      return ctx.guild ? { ok: true, data: ops.guildInfo(ctx.guild) } : { ok: false, error: 'This request is not inside a server.' };
+    case 'list_channels':
+      return ctx.guild ? { ok: true, data: ops.channels(ctx.guild, Math.max(1, Math.min(25, Number(input.limit) || 20))) } : { ok: false, error: 'This request is not inside a server.' };
+    case 'list_roles':
+      return ctx.guild ? { ok: true, data: ops.roles(ctx.guild, Math.max(1, Math.min(25, Number(input.limit) || 20))) } : { ok: false, error: 'This request is not inside a server.' };
+    case 'get_recent_mod_cases':
+      return ctx.guild ? { ok: true, data: ops.cases(ctx.guild, Math.max(1, Math.min(20, Number(input.limit) || 5))) } : { ok: false, error: 'This request is not inside a server.' };
+    case 'search_web': {
+      const query = String(input.query || '').trim().slice(0, 300);
+      if (!query) return { ok: false, error: 'A search query is required.' };
+      if (!searchLib.provider()) return { ok: false, error: 'Web search is not configured on this host.' };
+      const found = await searchLib.search(query, { limit: 5 });
+      return found.ok
+        ? { ok: true, results: found.results.slice(0, 5).map((item) => ({ title: item.title, url: item.url, snippet: item.snippet })) }
+        : { ok: false, error: searchLib.explain(found) };
+    }
+    case 'sandbox_command': {
+      const command = String(input.command || '').trim().slice(0, 300);
+      if (!command) return { ok: false, error: 'A sandbox command is required.' };
+      const result = await pyterm.run(command);
+      return result.ok ? { ok: true, output: result.output, via: result.via } : { ok: false, error: result.message || result.reason || 'Sandbox refused the command.' };
+    }
+    case 'discord_action': {
+      const action = String(input.action || '');
+      if (!['channel_create', 'role_create', 'slowmode', 'say'].includes(action)) {
+        return { ok: false, error: 'That Discord action is not in the safe tool allowlist.' };
+      }
+      if (!ctx.guild) return { ok: false, error: 'Discord actions require a server.' };
+      const params = {
+        name: String(input.name || '').slice(0, 80),
+        type: input.type === 'voice' ? 'voice' : 'text',
+        seconds: Math.max(0, Math.min(21600, Number(input.seconds) || 0)),
+        text: String(input.text || '').slice(0, 1500),
+      };
+      const target = input.channel ? ctx.guild.channels.cache.find((channel) => channel.id === String(input.channel) || channel.name?.toLowerCase() === String(input.channel).replace(/^#/, '').toLowerCase()) : ctx.channel;
+      if (input.channel && !target) return { ok: false, error: 'The requested channel was not found in this server.' };
+      const actionCtx = { ...ctx, channelArg: async () => target };
+      const result = await actions.run(action, params, actionCtx, { isOwner: owners.isOwner(ctx.author.id) });
+      return result.ok ? { ok: true, message: result.message, ref: result.ref || null } : { ok: false, error: result.message };
+    }
+    default:
+      return { ok: false, error: 'Unknown tool. No action was executed.' };
+  }
+}
+
 module.exports = {
   name: 'ai',
   description: 'Ask MAX anything — !ai <question> (reply to continue)',
@@ -544,7 +608,7 @@ module.exports = {
       }
     }
 
-    const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}` });
+    const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}`, tools: AI_FUNCTION_TOOLS, executeTool: (name, args) => runAiTool(name, args, ctx), maxToolCalls: 4 });
     if (!result.ok) return ctx.reply(err('AI could not answer', aiLib.explain(result)));
 
     const turns = [...prior, { role: 'user', content: prompt }, { role: 'assistant', content: result.text }].slice(-8);
@@ -592,5 +656,7 @@ module.exports = {
   wantsWeb,
   wantsStatus,
   wantsReset,
+  AI_FUNCTION_TOOLS,
+  runAiTool,
   history,
 };

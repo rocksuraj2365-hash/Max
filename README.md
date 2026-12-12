@@ -41,6 +41,20 @@ host, MAX logs one line and uses `data/max.json` instead — every feature still
 | `OWNER_IDS` | no | Comma-separated extra owner IDs. The bot owner is always included |
 | `COMMAND_DEBUG` | no | `1` logs per-command timing |
 
+### Hosting without a terminal (FadeHost free, panels)
+
+No shell needed anywhere in the setup:
+
+1. Panel → **Start command** `node index.js`, **env vars** `DISCORD_TOKEN`, `CLIENT_ID`,
+   `DATABASE_PATH=/data/max.sqlite` (if the panel has `/data`).
+2. Push to GitHub → the panel installs and restarts automatically. `discord.js` is the only
+   required dependency; `better-sqlite3` is optional and the bot falls back to JSON if it cannot build.
+3. Slash commands register **on boot** — no `npm run deploy`.
+4. Emoji pack uploads **from Discord**: `!emojipack upload` (owner only, bundled in the repo).
+
+If a panel still insists on a manual step, run `npm run deploy` / `npm run emojis:upload` from your
+own PC once — both only talk to Discord's API, so the host does not matter.
+
 ### Required bot setup
 
 1. **Intents** — Message Content, Server Members and Moderation are required; enable all three in

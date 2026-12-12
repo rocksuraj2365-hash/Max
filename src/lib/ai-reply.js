@@ -5,6 +5,26 @@ const aiLib = require('./ai');
 const threads = require('./ai-threads');
 const { card, cut, err } = require('./cards');
 
+// Reuse the exact tool registry and guarded executor used by !ai. Loaded lazily to
+// avoid coupling the message listener to command initialization order.
+function aiTools() {
+  return require('../commands/util/ai');
+}
+
+function toolContext(client, message) {
+  return {
+    client,
+    guild: message.guild,
+    guildId: message.guild?.id || null,
+    channel: message.channel,
+    member: message.member || null,
+    memberPermissions: message.member?.permissions || null,
+    author: message.author,
+    isSlash: false,
+    channelArg: async () => message.channel,
+  };
+}
+
 // Channel-wide conversation state is deliberately bounded and in-memory.
 const channelHistory = new Map();
 const channelLastReply = new Map();
@@ -82,11 +102,16 @@ async function handle(client, message) {
   userLastReply.set(userKey, now);
   trimMap(channelLastReply);
   trimMap(userLastReply);
+  const commandTools = aiTools();
+  const toolCtx = toolContext(client, message);
   const result = await aiLib.ask({
-    prompt: `In #${message.channel.name || 'this-channel'}, ${message.author.username || message.author.tag} said: ${message.content.slice(0, 1600)}`,
+    prompt: `In #${message.channel.name || 'this-channel'}, ${message.author.username || message.author.tag} said: ${message.content.slice(0, 1600)}. If this is an explicit request to perform a supported Discord action, call the matching function tool and wait for its real result. Do not merely describe or simulate the action.`,
     history: prior,
-    system: `${aiLib.DEFAULT_SYSTEM} You are participating in an opt-in public Discord channel conversation. Follow the ongoing conversation, be welcoming to different members, do not expose private data, do not act as a moderator unless explicitly asked through a supported command, and keep replies concise.`,
+    system: `${aiLib.DEFAULT_SYSTEM} You are participating in an opt-in public Discord channel conversation. You can use the supplied read-only and Discord action tools. For a clear request such as creating a channel, creating a role, setting slowmode or sending a message, use the discord_action tool. The backend checks both the member's and MAX's permissions. If denied, explain the exact permission failure. Never say you lack tools when tools are supplied. Follow the ongoing conversation, be welcoming to different members, do not expose private data, and keep replies concise.`,
     maxTokens: 450,
+    tools: commandTools.AI_FUNCTION_TOOLS,
+    executeTool: (name, args) => commandTools.runAiTool(name, args, toolCtx),
+    maxToolCalls: 4,
   });
   if (!result.ok) {
     channelLastReply.delete(channelId);
@@ -102,7 +127,7 @@ async function handle(client, message) {
     emojiKey: 'max_ai',
     title: 'MAX',
     body: cut(result.text, 1800),
-    footer: 'Max AI • Developed By @notmaxxz • channel chat',
+    footer: `Max AI • Developed By @notmaxxz • channel chat${result.toolsUsed ? ` • ${result.toolsUsed} tool(s) used` : ''}`,
   })).catch(() => null);
 
   if (sent?.id) {

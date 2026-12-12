@@ -50,6 +50,7 @@ async function runGit(args) {
     try {
       const result = await execFileAsync('git', ['clone', '--depth=1', '--', `https://github.com/${parts[0]}/${parts[1]}.git`, destination], {
         cwd: workspace(), timeout: 60000, maxBuffer: 1024 * 1024,
+        env: { PATH: process.env.PATH || '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
       });
       return { ok: true, output: clip(result.stdout + result.stderr) || 'Clone complete.' };
     } catch (error) {
@@ -74,7 +75,10 @@ async function runGit(args) {
       : action === 'diff' ? ['diff', '--', '.']
         : ['branch', '--list'];
   try {
-    const result = await execFileAsync('git', gitArgs, { cwd, timeout: TIMEOUT_MS, maxBuffer: 512 * 1024 });
+    const result = await execFileAsync('git', gitArgs, {
+      cwd, timeout: TIMEOUT_MS, maxBuffer: 512 * 1024,
+      env: { PATH: process.env.PATH || '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
+    });
     return { ok: true, output: clip(result.stdout || '(no output)') };
   } catch (error) {
     return { ok: false, message: clip(error.stderr || error.message) };

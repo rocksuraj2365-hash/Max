@@ -4,6 +4,7 @@ const { PermissionsBitField } = require('discord.js');
 const { createContext } = require('./context');
 const { handleCommandError, UserError } = require('./errors');
 const { err } = require('./cards');
+const { isOwner } = require('./owners');
 
 const PERMISSION_NAMES = Object.entries(PermissionsBitField.Flags)
   .filter(([, value]) => typeof value === 'bigint')
@@ -28,7 +29,9 @@ async function guard(command, ctx) {
   }
 
   const needed = [...(command.userPermissions || [])];
-  if (needed.length) {
+  // The bot owner bypasses *user* permission checks. Discord's own permissions on
+  // the bot are still enforced below, so an owner cannot make the bot do the impossible.
+  if (needed.length && !isOwner(ctx.author?.id)) {
     const missing = needed.filter((flag) => !ctx.member?.permissions?.has(flag));
     if (missing.length) {
       return err(

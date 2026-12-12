@@ -3,10 +3,13 @@
 /**
  * Web search for the AI.
  *
- * Providers, first configured one wins:
- *   BRAVE_API_KEY   Brave Web Search (free tier, 2k/month) — recommended
- *   TAVILY_API_KEY  Tavily (AI-oriented)
- *   SEARX_URL       your own SearXNG instance (format=json)
+ * Providers, first configured one wins (all free tiers below need NO credit card):
+ *   TAVILY_API_KEY    Tavily — 1,000 credits/month, 100 req/min
+ *   SERPER_API_KEY    Serper — 2,500 one-time Google queries
+ *   FIRECRAWL_API_KEY Firecrawl — 1,000 credits/month (search + scrape)
+ *   EXA_API_KEY       Exa — $10 of credits every month
+ *   SEARX_URL         your own SearXNG — unlimited, no key at all
+ *   BRAVE_API_KEY     Brave — kept last: since Feb 2026 it requires a card
  *
  * Public scrapers (DuckDuckGo HTML, SearXNG demos) answer 202/403 to datacenter IPs,
  * so they are not used: no provider means `{ ok:false, reason:'no-provider' }` and the
@@ -16,11 +19,19 @@
 const TIMEOUT_MS = 15000;
 const MAX_QUERY = 300;
 
+const ORDER = ['tavily', 'serper', 'firecrawl', 'exa', 'searx', 'brave'];
+
+const ENV_KEY = {
+  tavily: 'TAVILY_API_KEY',
+  serper: 'SERPER_API_KEY',
+  firecrawl: 'FIRECRAWL_API_KEY',
+  exa: 'EXA_API_KEY',
+  searx: 'SEARX_URL',
+  brave: 'BRAVE_API_KEY',
+};
+
 function provider(env = process.env) {
-  if (env.BRAVE_API_KEY) return 'brave';
-  if (env.TAVILY_API_KEY) return 'tavily';
-  if (env.SEARX_URL) return 'searx';
-  return null;
+  return ORDER.find((name) => Boolean(env[ENV_KEY[name]])) || null;
 }
 
 function clean(text) {
@@ -60,6 +71,57 @@ async function callTavily(query, key, limit) {
   return { ok: true, provider: 'tavily', results };
 }
 
+async function callSerper(query, key, limit) {
+  const res = await fetch('https://google.serper.dev/search', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'X-API-KEY': key },
+    body: JSON.stringify({ q: query, num: Math.min(10, limit) }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) return { ok: false, reason: `http-${res.status}` };
+  const body = await res.json();
+  const results = (body.organic || []).slice(0, limit).map((entry) => ({
+    title: clean(entry.title),
+    url: entry.link,
+    snippet: clean(entry.snippet),
+  }));
+  return { ok: true, provider: 'serper', results };
+}
+
+async function callFirecrawl(query, key, limit) {
+  const res = await fetch('https://api.firecrawl.dev/v1/search', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({ query, limit: Math.min(10, limit) }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) return { ok: false, reason: `http-${res.status}` };
+  const body = await res.json();
+  const results = (body?.data || []).slice(0, limit).map((entry) => ({
+    title: clean(entry.title || entry.metadata?.title),
+    url: entry.url,
+    snippet: clean(entry.description || entry.markdown?.slice(0, 300)),
+  }));
+  return { ok: true, provider: 'firecrawl', results };
+}
+
+async function callExa(query, key, limit) {
+  const res = await fetch('https://api.exa.ai/search', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify({ query, numResults: Math.min(10, limit), contents: { text: { maxCharacters: 600 } } }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) return { ok: false, reason: `http-${res.status}` };
+  const body = await res.json();
+  const results = (body.results || []).slice(0, limit).map((entry) => ({
+    title: clean(entry.title),
+    url: entry.url,
+    snippet: clean(entry.text || entry.summary || ''),
+  }));
+  return { ok: true, provider: 'exa', results };
+}
+
 async function callSearx(query, base, limit) {
   const root = String(base).replace(/\/+$/, '');
   const res = await fetch(`${root}/search?q=${encodeURIComponent(query)}&format=json&language=en`, {
@@ -84,9 +146,12 @@ async function search(query, { limit = 5, env = process.env } = {}) {
   if (!which) return { ok: false, reason: 'no-provider' };
 
   try {
-    if (which === 'brave') return await callBrave(q, env.BRAVE_API_KEY, limit);
     if (which === 'tavily') return await callTavily(q, env.TAVILY_API_KEY, limit);
-    return await callSearx(q, env.SEARX_URL, limit);
+    if (which === 'serper') return await callSerper(q, env.SERPER_API_KEY, limit);
+    if (which === 'firecrawl') return await callFirecrawl(q, env.FIRECRAWL_API_KEY, limit);
+    if (which === 'exa') return await callExa(q, env.EXA_API_KEY, limit);
+    if (which === 'searx') return await callSearx(q, env.SEARX_URL, limit);
+    return await callBrave(q, env.BRAVE_API_KEY, limit);
   } catch (error) {
     const timeout = /timeout/i.test(String(error?.message));
     return { ok: false, reason: timeout ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 200) };
@@ -104,7 +169,7 @@ function asContext(result) {
 function explain(result) {
   switch (result.reason) {
     case 'no-provider':
-      return 'Web search is off: add `BRAVE_API_KEY` (free 2k/month) or `TAVILY_API_KEY` — or point `SEARX_URL` at your own SearXNG.';
+      return 'Web search off — koi bhi ek daalo: `TAVILY_API_KEY` (1,000/month free, no card), `SERPER_API_KEY` (2,500 one-time), `FIRECRAWL_API_KEY`, `EXA_API_KEY`, ya apna `SEARX_URL` (unlimited). Brave ab card maangta hai.';
     case 'timeout':
       return 'The search provider timed out.';
     case 'network':
@@ -122,4 +187,4 @@ function explain(result) {
   }
 }
 
-module.exports = { search, provider, asContext, explain, clean, MAX_QUERY };
+module.exports = { search, provider, asContext, explain, clean, MAX_QUERY, ORDER, ENV_KEY };

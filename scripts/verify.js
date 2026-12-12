@@ -516,10 +516,15 @@ async function main() {
     assert.strictEqual(empty.ok, false);
     const none = await search.search('discord automod', { env: {} });
     assert.strictEqual(none.reason, 'no-provider');
-    assert.match(search.explain(none), /BRAVE_API_KEY/);
-    assert.strictEqual(search.provider({ BRAVE_API_KEY: 'x' }), 'brave');
+    assert.match(search.explain(none), /TAVILY_API_KEY/);
+    assert.deepStrictEqual(search.ORDER, ['tavily', 'serper', 'firecrawl', 'exa', 'searx', 'brave']);
     assert.strictEqual(search.provider({ TAVILY_API_KEY: 'x' }), 'tavily');
+    assert.strictEqual(search.provider({ SERPER_API_KEY: 'x' }), 'serper');
+    assert.strictEqual(search.provider({ FIRECRAWL_API_KEY: 'x' }), 'firecrawl');
+    assert.strictEqual(search.provider({ EXA_API_KEY: 'x' }), 'exa');
     assert.strictEqual(search.provider({ SEARX_URL: 'http://localhost' }), 'searx');
+    assert.strictEqual(search.provider({ BRAVE_API_KEY: 'x', TAVILY_API_KEY: 'y' }), 'tavily', 'tavily must win');
+    assert.strictEqual(search.provider({ BRAVE_API_KEY: 'x' }), 'brave');
   });
 
   check('userinfo command is present and moderator-gated', () => {
@@ -539,6 +544,20 @@ async function main() {
     assert.strictEqual(command.wantsWeb('hello bhai'), false);
     assert.strictEqual(command.wantsStatus('status'), true);
     assert.strictEqual(command.wantsReset('reset'), true);
+  });
+
+  check('daily AI limit is configurable per server and by env', () => {
+    const command = commands.get('ai');
+    assert.strictEqual(command.wantsLimit('limit 200'), true);
+    assert.strictEqual(command.wantsLimit('hello'), false);
+    const saved = process.env.AI_DAILY_LIMIT;
+    process.env.AI_DAILY_LIMIT = '75';
+    assert.strictEqual(command.dailyLimit('g-none'), 75);
+    const db = require('../src/lib/db');
+    db.setConfig('g-limit', 'ai.limit', 120);
+    assert.strictEqual(command.dailyLimit('g-limit'), 120);
+    if (saved === undefined) delete process.env.AI_DAILY_LIMIT;
+    else process.env.AI_DAILY_LIMIT = saved;
   });
 
   check('AI reply threads persist and expire', () => {

@@ -82,7 +82,10 @@ function allowed(action, member, { isOwner = false } = {}) {
   const spec = ACTIONS[action];
   if (!spec) return { ok: false, reason: `Action \`${action}\` allowlist me nahi hai.` };
   if (isOwner) return { ok: true, spec };
-  const missing = spec.permissions.filter((name) => !member?.permissions?.has?.(FLAG[name]));
+  // Accept either a GuildMember or a PermissionsBitField. Slash interactions expose
+  // memberPermissions reliably even when interaction.member is only the raw API shape.
+  const permissions = member?.permissions?.has ? member.permissions : member;
+  const missing = spec.permissions.filter((name) => !permissions?.has?.(FLAG[name]));
   if (missing.length) return { ok: false, reason: `Tumhare paas ${missing.join(', ')} nahi hai.` };
   return { ok: true, spec };
 }
@@ -93,15 +96,19 @@ function cleanName(value, max = 60) {
 
 /** Execute one action. Returns { ok, message } — never throws to the caller. */
 async function run(action, params, ctx, { isOwner = false } = {}) {
-  const gate = allowed(action, ctx.member, { isOwner });
-  if (!gate.ok) return { ok: false, message: gate.reason };
+  const gate = allowed(action, ctx.memberPermissions || ctx.member, { isOwner });
+  if (!gate.ok) return { ok: false, message: `Actor permission check failed: ${gate.reason}` };
 
   const guild = ctx.guild;
-  const me = guild?.members?.me;
+  if (!guild) return { ok: false, message: 'This action only works inside a Discord server.' };
+  // The bot member cache can briefly be empty; fetch it instead of falsely reporting
+  // that MAX lacks every required permission.
+  const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+  if (!me) return { ok: false, message: 'Could not load MAX bot member from this server. Check the bot connection and retry.' };
   const p = params || {};
 
-  const botMissing = gate.spec.permissions.filter((name) => !me?.permissions?.has?.(FLAG[name]));
-  if (botMissing.length) return { ok: false, message: `Mere paas ${botMissing.join(', ')} permission nahi hai.` };
+  const botMissing = gate.spec.permissions.filter((name) => !me.permissions?.has?.(FLAG[name]));
+  if (botMissing.length) return { ok: false, message: `MAX bot role is missing: ${botMissing.join(', ')}.` };
 
   try {
     switch (action) {

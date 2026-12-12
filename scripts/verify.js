@@ -817,6 +817,8 @@ async function main() {
       assert.ok(Array.isArray(captured?.tools) && captured.tools.length > 0);
       assert.strictEqual(typeof captured.executeTool, 'function');
       assert.ok(captured.tools.some((tool) => tool.function?.name === 'discord_action'));
+      assert.strictEqual(captured.toolChoice?.type, 'function');
+      assert.strictEqual(captured.toolChoice?.function?.name, 'discord_action');
     } finally {
       ai.ask = savedAsk;
       if (savedKey === undefined) delete process.env.AI_API_KEY;

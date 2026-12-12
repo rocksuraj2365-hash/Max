@@ -1,5 +1,5 @@
 {
-  "count": 25,
+  "count": 42,
   "emojis": {
     "max_mod": {
       "file": "31750moderatorroleicon-4.png",
@@ -42,14 +42,14 @@
       "bytes": 77577
     },
     "max_error": {
-      "file": "Z_Luxury_role_icons-3.gif",
+      "file": "2413-red-tick.gif",
       "animated": true,
-      "bytes": 1479
+      "bytes": 76494
     },
     "max_ok": {
-      "file": "_Yes-11.gif",
+      "file": "9887-green-tick.gif",
       "animated": true,
-      "bytes": 193931
+      "bytes": 58184
     },
     "max_premium": {
       "file": "boost-14.gif",
@@ -82,9 +82,9 @@
       "bytes": 16126
     },
     "max_ban": {
-      "file": "metin2trade-12.gif",
+      "file": "761571-bomb.gif",
       "animated": true,
-      "bytes": 12251
+      "bytes": 166383
     },
     "max_note": {
       "file": "pinned-1.gif",
@@ -125,6 +125,91 @@
       "file": "successful-19.png",
       "animated": false,
       "bytes": 7212
+    },
+    "max_warn": {
+      "file": "209331-warning.gif",
+      "animated": true,
+      "bytes": 230435
+    },
+    "max_timeout": {
+      "file": "268692-hourglassnotdone.gif",
+      "animated": true,
+      "bytes": 219126
+    },
+    "max_lock": {
+      "file": "146102-locked.gif",
+      "animated": true,
+      "bytes": 238220
+    },
+    "max_bell": {
+      "file": "420497-bell.gif",
+      "animated": true,
+      "bytes": 70119
+    },
+    "max_search": {
+      "file": "806489-magnifyingglasstiltedright.gif",
+      "animated": true,
+      "bytes": 109514
+    },
+    "max_megaphone": {
+      "file": "886666-megaphone.gif",
+      "animated": true,
+      "bytes": 215542
+    },
+    "max_poll": {
+      "file": "508077-ballotbox.gif",
+      "animated": true,
+      "bytes": 143558
+    },
+    "max_clock": {
+      "file": "572217-alarmclock.gif",
+      "animated": true,
+      "bytes": 74747
+    },
+    "max_arrow": {
+      "file": "91490-animated-arrow-blue.gif",
+      "animated": true,
+      "bytes": 122182
+    },
+    "max_arrowgreen": {
+      "file": "68523-animated-arrow-green.gif",
+      "animated": true,
+      "bytes": 104660
+    },
+    "max_book": {
+      "file": "40790-books.gif",
+      "animated": true,
+      "bytes": 185815
+    },
+    "max_package": {
+      "file": "567680-package.gif",
+      "animated": true,
+      "bytes": 79633
+    },
+    "max_ticket": {
+      "file": "251031-admissiontickets.gif",
+      "animated": true,
+      "bytes": 88816
+    },
+    "max_scissors": {
+      "file": "23541-scissors.gif",
+      "animated": true,
+      "bytes": 196840
+    },
+    "max_chart": {
+      "file": "946282-chartincreasing.gif",
+      "animated": true,
+      "bytes": 51677
+    },
+    "max_camera": {
+      "file": "978582-cameraflash.gif",
+      "animated": true,
+      "bytes": 118593
+    },
+    "max_pencil": {
+      "file": "117925-pencil.gif",
+      "animated": true,
+      "bytes": 155171
     }
   }
 }

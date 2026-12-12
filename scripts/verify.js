@@ -558,6 +558,25 @@ async function main() {
     assert.strictEqual(search.keyLooksValid('serper', 'x'.repeat(24)), true);
   });
 
+  check('ops console is read-only and never spawns a process', () => {
+    const fs2 = require('node:fs');
+    const path2 = require('node:path');
+    const source = fs2.readFileSync(path2.join(ROOT, 'src', 'lib', 'ops.js'), 'utf8');
+    for (const forbidden of ["require('child_process')", 'execSync(', 'spawn(', 'eval(', 'writeFileSync(', 'unlinkSync(']) {
+      assert.ok(!source.includes(forbidden), `ops.js must not contain ${forbidden}`);
+    }
+    const ops = require('../src/lib/ops');
+    assert.strictEqual(ops.detectTool('bot ka diagnostic do'), 'diagnostics');
+    assert.strictEqual(ops.detectTool('kitne members hain'), 'guild');
+    assert.strictEqual(ops.detectTool('roles dikhao'), 'roles');
+    assert.strictEqual(ops.detectTool('hello kaise ho'), null);
+    const fakeClient = { user: { tag: 'MAX#1' }, uptime: 120000, guilds: { cache: { size: 2 } }, ws: { ping: 42 }, commands: new Map() };
+    const data = JSON.parse(ops.run('diagnostics', { client: fakeClient }));
+    assert.strictEqual(data.guilds, 2);
+    assert.strictEqual(data.env.DISCORD_TOKEN, false, 'env values must be presence-only');
+    assert.strictEqual(data.commands.total, 0);
+  });
+
   check('AI cards carry the brand line, not the model name', () => {
     const fs2 = require('node:fs');
     const path2 = require('node:path');

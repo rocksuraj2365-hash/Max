@@ -27,6 +27,19 @@ const EXTRA = Object.freeze({
   max_chart: { file: '946282-chartincreasing.gif', fallback: '📈', animated: true },
   max_camera: { file: '978582-cameraflash.gif', fallback: '📸', animated: true },
   max_pencil: { file: '117925-pencil.gif', fallback: '✏️', animated: true },
+  max_sword: { file: '511996-katanaicon.gif', fallback: '⚔️', animated: true },
+  max_nuke: { file: '13239-nuke.gif', fallback: '☢️', animated: true },
+  max_ticket: { file: '560905-maketicket.gif', fallback: '🎫', animated: true },
+  max_cross: { file: '99774-cross-animated.gif', fallback: '❌', animated: true },
+  max_antinuke: { file: '86717-security-filter.png', fallback: '🛡️', animated: false },
+  max_automod: { file: '17359-botsettings.png', fallback: '🤖', animated: false },
+  max_moderator: { file: '96568-moderator.png', fallback: '👮', animated: false },
+  max_rules: { file: '81434-greenrules.png', fallback: '📜', animated: false },
+  max_report: { file: '4645-report-message.png', fallback: '🚩', animated: false },
+  max_webhook: { file: '7970-integrations-webhooks.png', fallback: '🔗', animated: false },
+  max_ai: { file: '6951-premium-bot.png', fallback: '🧠', animated: false },
+  max_staff: { file: '3081-staff.png', fallback: '🧑‍💼', animated: false },
+  max_verified: { file: '2708-verified.png', fallback: '✔️', animated: false },
 });
 
 module.exports = { EXTRA };

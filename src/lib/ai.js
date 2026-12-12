@@ -92,6 +92,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       if (canUseTools && executedTools < maxCalls && round < maxCalls) {
         body.tools = tools;
         body.tool_choice = toolChoice;
+        body.parallel_tool_calls = false;
       }
 
       let res;
@@ -150,8 +151,10 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
             args = null;
           }
           let result;
-          if (!name || !args || typeof args !== 'object' || Array.isArray(args)) {
-            result = { ok: false, error: 'Invalid tool name or JSON arguments.' };
+          if (!name || !args || typeof args !== 'object' || Array.isArray(args) || JSON.stringify(args).length > 12000) {
+            result = { ok: false, error: 'Invalid or oversized tool arguments.' };
+          } else if (!allowedToolNames.has(name)) {
+            result = { ok: false, error: 'This tool was not made available for the current request.' };
           } else {
             try {
               result = await executeTool(name, args);

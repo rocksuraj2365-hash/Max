@@ -34,8 +34,18 @@ function positionalArgs(command, interaction) {
   return args;
 }
 
+/**
+ * Button prefixes are richer than command names: `help_nav_moderation` belongs to `help`.
+ * Resolving here keeps every pager/nav id stateless.
+ */
+function resolveButtonCommand(client, prefix) {
+  if (!prefix) return undefined;
+  return client.commands.get(prefix) || client.commands.get(String(prefix).split('_')[0]);
+}
+
 module.exports = {
   name: 'interactionCreate',
+  resolveButtonCommand,
   async execute(client, interaction) {
     if (interaction.isChatInputCommand()) {
       const command = client.commands.get(interaction.commandName);
@@ -62,7 +72,9 @@ module.exports = {
       ctx.page = parsed.page;
 
       try {
-        const command = client.commands.get(parsed.prefix);
+        // `help_moderation` / `help_home` route to the `help` command, which reads the
+        // prefix to decide which view to rebuild.
+        const command = resolveButtonCommand(client, parsed.prefix);
         if (!command?.handlePage) {
           return interaction.update({}).catch(() => {});
         }

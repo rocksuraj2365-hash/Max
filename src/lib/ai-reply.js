@@ -67,16 +67,21 @@ async function handle(client, message) {
 
   const now = Date.now();
   const channelId = String(message.channel.id);
-  const userKey = `${channelId}:${message.author.id}`;
-  if (now - (channelLastReply.get(channelId) || 0) < CHANNEL_COOLDOWN_MS) return false;
-  if (now - (userLastReply.get(userKey) || 0) < USER_COOLDOWN_MS) return false;
+  const userKey = channelId + ':' + message.author.id;
+  const prior = channelHistory.get(channelId) || [];
+  const userTurn = { role: 'user', content: String(message.author.username || 'Member') + ': ' + String(message.content).slice(0, 1200) };
+  const channelCooling = now - (channelLastReply.get(channelId) || 0) < CHANNEL_COOLDOWN_MS;
+  const userCooling = now - (userLastReply.get(userKey) || 0) < USER_COOLDOWN_MS;
+  if (channelCooling || userCooling) {
+    channelHistory.set(channelId, [...prior, userTurn].slice(-MAX_TURNS));
+    trimMap(channelHistory);
+    return false;
+  }
 
   channelLastReply.set(channelId, now);
   userLastReply.set(userKey, now);
   trimMap(channelLastReply);
   trimMap(userLastReply);
-
-  const prior = channelHistory.get(channelId) || [];
   const result = await aiLib.ask({
     prompt: `In #${message.channel.name || 'this-channel'}, ${message.author.username || message.author.tag} said: ${message.content.slice(0, 1600)}`,
     history: prior,
@@ -88,7 +93,7 @@ async function handle(client, message) {
     return false;
   }
 
-  const turns = [...prior, { role: 'user', content: `${message.author.username || 'Member'}: ${message.content.slice(0, 1200)}` }, { role: 'assistant', content: result.text }].slice(-MAX_TURNS);
+  const turns = [...prior, userTurn, { role: 'assistant', content: result.text }].slice(-MAX_TURNS);
   channelHistory.set(channelId, turns);
   trimMap(channelHistory);
 

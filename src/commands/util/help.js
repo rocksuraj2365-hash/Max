@@ -41,12 +41,12 @@ function renderCommand({ command, client, prefix }) {
   return card({
     tone: 'info',
     toneIcon: false,
-    title: `${emoji(command.category === 'moderation' ? 'harmod' : command.category === 'config' ? 'helpconfig' : 'helputil')} ${isSlash ? '/' : prefix}${command.name}`,
+    title: `${emoji(command.category === 'moderation' ? 'shield' : command.category === 'config' ? 'wrench' : 'code')} ${isSlash ? '/' : prefix}${command.name}`,
     body: command.description || 'No description',
     fields: [
       { name: `${emoji('arrow')} Usage`, value: `\`${isSlash ? '/' : prefix}${command.name}${command.usage ? ` ${command.usage}` : ''}\`` },
-      { name: `${emoji('info')} Aliases`, value: aliases },
-      { name: `${emoji('case')} Category`, value: CATEGORY_LABELS[command.category] || command.category || 'util' },
+      { name: `${emoji('link')} Aliases`, value: aliases },
+      { name: `${emoji('tag')} Category`, value: CATEGORY_LABELS[command.category] || command.category || 'util' },
       { name: `${emoji('shield')} Server only`, value: command.guildOnly ? 'yes' : 'no' },
       { name: `${emoji('check')} Slash command`, value: isSlash ? 'yes' : 'no — prefix only' },
     ],

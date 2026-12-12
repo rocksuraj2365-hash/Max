@@ -1,0 +1,22 @@
+{
+  "name": "max-discord-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MAX — Discord moderation bot (discord.js v14, Components V2)",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "verify": "node scripts/verify.js",
+    "deploy": "node scripts/deploy-commands.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.3.0"
+  }
+}

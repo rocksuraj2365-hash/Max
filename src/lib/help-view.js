@@ -15,9 +15,9 @@ const { emoji } = require('../config/emojis');
 
 const VIEWS = [
   { value: 'home', label: 'Home', icon: 'home', category: null },
-  { value: 'moderation', label: 'Moderation', icon: 'harmod', category: 'moderation' },
-  { value: 'config', label: 'Setup', icon: 'helpconfig', category: 'config' },
-  { value: 'util', label: 'Utility', icon: 'helputil', category: 'util' },
+  { value: 'moderation', label: 'Moderation', icon: 'shield', category: 'moderation' },
+  { value: 'config', label: 'Setup', icon: 'wrench', category: 'config' },
+  { value: 'util', label: 'Utility', icon: 'code', category: 'util' },
 ];
 
 const CATEGORY_LABELS = {

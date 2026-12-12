@@ -7,7 +7,7 @@ configurable logging and a real test harness.
 - **Runtime:** Node.js 20+, discord.js v14, CommonJS
 - **Storage:** SQLite (`better-sqlite3`) with an automatic JSON-file fallback
 - **UI:** Components V2 only (`MessageFlags.IsComponentsV2`) — no legacy embeds
-- **Tests:** `npm run verify` — 1,167 checks, no live Discord needed
+- **Tests:** `npm run verify` — 1,174 checks, no live Discord needed
 
 > **Why 16 slash and 984 prefix-only?** Discord caps an app at **100 chat-input commands per
 > scope**, but a clean picker beats a full one. Slash is reserved for the **curated** commands —
@@ -204,6 +204,33 @@ drives presets end to end: `warn-spam` records a warning, `automod-spam-off` wri
 It also proves owner bypass, the no-prefix add/remove/cap flow, and the doctor's diff logic.
 
 ## Animated custom emoji
+
+**The 25-icon pack** (11 animated) is mapped in `src/config/emoji-pack.js`. `src/config/emojis.js`
+declares **60 slots** (36 semantic keys plus the pack), each with a name, an `EMOJI_<KEY>` ID/tag
+hint, an `_ANIMATED` override and a Unicode fallback.
+
+**Licence.** The bundled icons are collected from emoji.gg under its **Basic Licence**: free use
+inside a Discord server and in a free bot is allowed, **commercial use is not**. Shipping MAX as a
+free bot is fine. If you sell a premium tier or a hosted plan, replace the pack with commissioned
+or CC BY 4.0 / WTFPL icons first — the same rule applies to any icon you add from a marketplace;
+check the licence field on the asset page, not the pack description.
+
+**Size budget: 150 KB per asset.** Discord rejects an emoji over 256 KB, and an animated GIF
+sitting at 95% of that limit breaks the first time a frame is added or the file is re-encoded. The
+bundled `max_ok` was 189 KB and is now 89 KB. Keep every asset under **150 KB**, which leaves room:
+
+```bash
+python3 scripts/compress-emoji-assets.py           # rewrites anything over budget
+python3 scripts/compress-emoji-assets.py --check   # CI-style check; exits 1 when over
+gifsicle -O3 --lossy=40 in.gif -o out.gif          # the manual alternative
+```
+
+`npm run verify` fails if any bundled asset exceeds the budget.
+
+**Layout rule: animation is a signal, not decoration.** Animated slots are reserved for outcomes —
+success, error, ban/kick/timeout, premium, giveaway, welcome, verify, rank. Navigation stays
+static so the help page reads as a menu instead of a light show: **Home = lifebuoy, Moderation =
+gavel, Setup = gear, Utility = headset**. The verify suite asserts both halves of that rule.
 
 **The 25-icon pack** (11 animated) is mapped in `src/config/emoji-pack.js`. Upload it as
 *application emojis* and the bot picks the IDs up automatically — no `.env` editing:

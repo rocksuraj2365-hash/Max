@@ -64,14 +64,14 @@ module.exports = {
           tone: aiLib.configured() ? 'ok' : 'warn',
           title: 'AI status',
           body: aiLib.configured()
-            ? `Ready — model \`${aiLib.config().model}\``
+            ? `Ready — ${aiLib.config().provider} • model \`${aiLib.config().model}\``
             : 'Not configured — `AI_API_KEY` missing on the host.',
           fields: [
             { name: 'Endpoint', value: cut(aiLib.config().base, 120) },
             { name: 'Your usage today', value: `${used}/${DAILY_LIMIT} — ${bar((used / DAILY_LIMIT) * 100)}` },
             { name: 'Chat memory', value: `${(history.get(`${ctx.guildId}:${ctx.author.id}`) || []).length} turns` },
           ],
-          footer: 'OpenAI-compatible endpoints work: set AI_BASE_URL + AI_MODEL',
+          footer: 'Groq keys (gsk_…) are detected automatically; any OpenAI-compatible endpoint works',
         }),
       );
     }

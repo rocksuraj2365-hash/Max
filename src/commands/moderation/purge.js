@@ -12,7 +12,7 @@ module.exports = {
   name: 'purge',
   description: `Delete up to ${MAX_PURGE} recent messages (needs confirmation above ${CONFIRM_ABOVE})`,
   category: 'moderation',
-  aliases: ['clear', 'prune'],
+  aliases: ['p', 'clear', 'prune', 'c', 'del'],
   usage: '<amount> [user] [confirm]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ManageMessages],

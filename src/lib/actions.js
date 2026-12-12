@@ -59,7 +59,7 @@ const ACTIONS = Object.freeze({
   },
   say: {
     label: 'Send a message in a channel',
-    permissions: ['ManageMessages'],
+    permissions: ['SendMessages'],
     params: ['text', 'channel?'],
     destructive: false,
   },
@@ -74,7 +74,7 @@ const ACTIONS = Object.freeze({
 const FLAG = {
   ManageChannels: P.ManageChannels,
   ManageRoles: P.ManageRoles,
-  ManageMessages: P.ManageMessages,
+  ManageMessages: P.ManageMessages,\n  SendMessages: P.SendMessages,
   ManageNicknames: P.ManageNicknames,
 };
 

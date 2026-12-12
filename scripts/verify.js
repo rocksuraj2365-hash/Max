@@ -110,6 +110,29 @@ async function main() {
     assert.strictEqual(stats.prefixOnly, 900);
   });
 
+  check('every command has at least one alias, and aliases are plentiful', () => {
+    const missing = [...commands.values()].filter((command) => !(command.aliases || []).length);
+    assert.deepStrictEqual(missing.map((c) => c.name).slice(0, 5), []);
+    assert.ok(aliases.size >= commands.size, `only ${aliases.size} aliases for ${commands.size} commands`);
+    for (const [name, command] of commands) {
+      const short = (command.aliases || []).find((alias) => alias.length <= 4);
+      assert.ok(short || command.category === 'moderation', `${name} has no short form`);
+    }
+  });
+
+  check('short forms resolve to the intended command', () => {
+    const pairs = [
+      ['b', 'ban'], ['k', 'kick'], ['m', 'timeout'], ['w', 'warn'], ['p', 'purge'],
+      ['sm', 'slowmode'], ['lock', 'lockdown'], ['h', 'help'], ['n', 'np'], ['am', 'automod'],
+      ['p25', 'purge-25'], ['t45m', 'timeout-45m'], ['w-spam', 'warn-spam'], ['cl', 'case-list'],
+    ];
+    for (const [alias, expected] of pairs) {
+      const target = aliases.get(alias);
+      const name = target || commands.get(alias)?.name;
+      assert.strictEqual(name, expected, `${alias} -> ${name}`);
+    }
+  });
+
   check('names and aliases are unique', () => {
     const names = new Set(commands.keys());
     assert.strictEqual(names.size, commands.size);
@@ -377,6 +400,30 @@ async function main() {
     assert.strictEqual(overflow.ok, false);
     assert.match(overflow.reason, /full/);
     noprefix.clear('g-cap');
+  });
+
+  check('registration compares command sets correctly', () => {
+    const { sameSet } = require('../src/lib/register');
+    assert.strictEqual(sameSet(['a', 'b'], ['b', 'a']), true);
+    assert.strictEqual(sameSet(['a'], ['a', 'b']), false);
+    assert.strictEqual(sameSet(['a', 'b'], ['a', 'c']), false);
+    assert.strictEqual(sameSet([], []), true);
+  });
+
+  check('emoji pack maps every file to a legal Discord emoji name', () => {
+    const { PACK, nameForFile, emojiName } = require('../src/config/emoji-pack');
+    const keys = Object.keys(PACK);
+    assert.strictEqual(keys.length, 25);
+    for (const key of keys) {
+      assert.match(nameForFile(PACK[key].file), /^[a-z0-9_]{2,32}$/, `bad name for ${key}`);
+    }
+    assert.strictEqual(nameForFile('_Yes-11.gif'), 'max_ok');
+    assert.strictEqual(nameForFile('My Cool Emoji (2).gif'), 'my_cool_emoji_2');
+    assert.match(emojiName('a'), /^[a-z0-9_]{2,32}$/);
+    const { EMOJIS } = require('../src/config/emojis');
+    for (const key of ['ok', 'info', 'mod', 'premium', 'boost', 'crown', 'note', 'case']) {
+      assert.ok(EMOJIS[key], `emoji key ${key} missing`);
+    }
   });
 
   check('deployment doctor diff finds missing and stale commands', () => {

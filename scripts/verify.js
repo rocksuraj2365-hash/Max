@@ -815,6 +815,71 @@ async function main() {
     assert.strictEqual(created.type, 0);
   });
 
+  await checkAsync('Groq tool loop executes a function and returns the final answer', async () => {
+    const ai = require('../src/lib/ai');
+    const savedFetch = global.fetch;
+    const savedEnv = {
+      AI_API_KEY: process.env.AI_API_KEY,
+      AI_PROVIDER: process.env.AI_PROVIDER,
+      AI_MODEL: process.env.AI_MODEL,
+      AI_BASE_URL: process.env.AI_BASE_URL,
+    };
+    const requests = [];
+    let callCount = 0;
+    process.env.AI_API_KEY = 'gsk_test_tool_loop';
+    process.env.AI_PROVIDER = 'groq';
+    process.env.AI_MODEL = 'test-tool-model';
+    delete process.env.AI_BASE_URL;
+    global.fetch = async (_url, options) => {
+      const body = JSON.parse(options.body);
+      requests.push(body);
+      callCount += 1;
+      if (callCount === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            model: 'test-tool-model',
+            choices: [{ message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'sample_tool', arguments: '{"value":"ok"}' } }],
+            } }],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({ model: 'test-tool-model', choices: [{ message: { role: 'assistant', content: 'Tool completed.' } }] }),
+      };
+    };
+    try {
+      let executed = 0;
+      const result = await ai.ask({
+        prompt: 'run the sample tool',
+        tools: [{ type: 'function', function: { name: 'sample_tool', parameters: { type: 'object', properties: {} } } }],
+        executeTool: async (name, args) => {
+          executed += 1;
+          assert.strictEqual(name, 'sample_tool');
+          assert.deepStrictEqual(args, { value: 'ok' });
+          return { ok: true, value: 'done' };
+        },
+        maxToolCalls: 2,
+      });
+      assert.strictEqual(result.ok, true, result.reason);
+      assert.strictEqual(result.toolsUsed, 1);
+      assert.strictEqual(executed, 1);
+      assert.strictEqual(requests[0].tool_choice, 'auto');
+      assert.ok(requests[1].messages.some((message) => message.role === 'tool' && message.tool_call_id === 'call_1'));
+      assert.strictEqual(result.text, 'Tool completed.');
+    } finally {
+      global.fetch = savedFetch;
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   check('AI reply threads persist and expire', () => {
     const threads = require('../src/lib/ai-threads');
     const id = '111111111111111111';

@@ -1,7 +1,7 @@
 'use strict';
 
 const db = require('../../lib/db');
-const { card, err, warn, cut, bar } = require('../../lib/cards');
+const { card, ok, err, warn, cut, bar } = require('../../lib/cards');
 const aiLib = require('../../lib/ai');
 const searchLib = require('../../lib/search');
 const threads = require('../../lib/ai-threads');
@@ -67,20 +67,91 @@ function quickIntent(text) {
 
 const CLASSIFIER = [
   'Classify a Discord message for a moderation bot.',
-  'Reply with ONLY JSON: {"intent":"chat|build|list|delete|act","name":"optional-command-name"}',
+  'Reply with ONLY JSON: {"intent":"chat|search|build|list|delete|act|terminal|repo","name":"optional-command-name"}',
+  'search = needs fresh/live web info (news, prices, latest versions, anything that may have changed).',
+  'terminal = wants a quick calc/hash/base64/json/uuid/random/text-stats result. repo = wants a file written to the GitHub repo.',
   'build = the user wants a new custom command created (e.g. "make a command that posts rules").',
   'act = the user wants a real Discord action now (create/delete a channel, create/rename a role, slowmode, nickname, send a message).',
   'list = wants to see existing custom commands. delete = wants one removed. chat = everything else.',
 ].join(' ');
 
+/**
+ * Every tool MAX AI has — single source of truth for the system prompt AND `!ai tools`.
+ * Tools run when the user asks plainly (`!ai <kaam>`); the model only explains them.
+ */
+const TOOLS = [
+  {
+    key: 'discord',
+    title: 'Discord actions',
+    count: Object.keys(actions.ACTIONS).length,
+    list: Object.keys(actions.ACTIONS).join(', '),
+    who: 'Manage Channels/Roles/Messages/Nicknames (jo action ho) + role position check',
+    use: ['`!ai create a channel #rules`', '`!ai role banao Moderator`', '`!ai slowmode 30`', '`!ai channel #temp delete karo confirm`'],
+  },
+  {
+    key: 'builder',
+    title: 'Command builder',
+    count: 1,
+    list: 'build, list, delete (+ role-rename prize automation)',
+    who: 'Manage Server; pehle permission check, phir plan, phir ban jaata hai',
+    use: ['`!ai ek command banao jo rules channel me rules bheje`', '`!ai custom commands dikhao`', '`!ai command delete karo rulesay`'],
+  },
+  {
+    key: 'search',
+    title: 'Web search',
+    count: 1,
+    list: 'live search, sources [1] [2] ke saath',
+    who: 'sab',
+    use: ['`!ai search karo discord automod best practices`', '`!ai latest discord.js version kya hai`'],
+  },
+  {
+    key: 'state',
+    title: 'Bot state (read-only)',
+    count: 7,
+    list: 'diagnostics, guild info, roles, channels, cases, emojis, member info',
+    who: 'sab (sirf dekh sakta hai)',
+    use: ['`!ai bot ka diagnostic do`', '`!ai kitne members hain`', '`!ai last 5 cases batao`'],
+  },
+  {
+    key: 'net',
+    title: 'Net tools (read-only)',
+    count: 3,
+    list: 'https fetch, DNS lookup, GitHub repo info',
+    who: 'owner / Manage Server; https only, private addresses blocked',
+    use: ['`!ai fetch https://discord.js.org`', '`!ai dns resolve karo discord.com`', '`!ai github repo owner/name`'],
+  },
+  {
+    key: 'terminal',
+    title: 'Sandbox terminal',
+    count: pyterm.COMMANDS.length,
+    list: pyterm.COMMANDS.join(', '),
+    who: 'sab; sirf pure functions, shell nahi',
+    use: ['`!ai calc 2+2*10`', '`!ai hash hello`', '`!ai uuid`'],
+  },
+  {
+    key: 'repo',
+    title: 'GitHub file write',
+    count: 1,
+    list: repoWriter.ALLOWED_PREFIXES.join(' '),
+    who: 'sirf bot owner; GITHUB_TOKEN chahiye',
+    use: ['`!ai github pe file banao sandbox/demo.py jo print(1) kare`'],
+  },
+];
+const TOOL_TOTAL = TOOLS.reduce((sum, tool) => sum + tool.count, 0);
+
 const CAPABILITIES = [
-  'Tum MAX ho — ek Discord bot jo sach me kaam kar sakta hai, sirf text nahi.',
-  'Discord actions jo tumhare paas hain (permission ke saath): channel create/delete/slowmode,',
-  'role create/rename/add/remove, nickname change, channel me message bhejna, member moderation',
-  '(warn/timeout/kick/ban), custom command banana, aur read-only tools: https fetch, DNS lookup, GitHub repo info.',
-  'Web search bhi hai. Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya.',
-  'Jab user kuch karne ko bole, to bolo ki tum kar sakte ho aur kaunsa permission chahiye — "main text AI hu" mat bolo.',
-].join(' ');
+  `Tum MAX ho — ek Discord bot jiske paas ${TOOL_TOTAL} asli tools hain, sirf text nahi.`,
+  'Tools tab chalte hain jab user seedha `!ai <kaam>` likhta hai. Tumhara kaam: batana ki kaunsa tool hai, kaise bolna hai aur kaunsa permission chahiye.',
+  ...TOOLS.map((tool) => `- ${tool.title} (${tool.count}): ${tool.list}. Kaun: ${tool.who}. Example: ${tool.use.join(' | ')}`),
+  'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`.',
+  'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
+  'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
+  '"main text AI hu" kabhi mat bolo.',
+].join('\n');
+
+function wantsTools(text) {
+  return /^(tools?|tools? list|my tools|kya kar sakta hai|kya kya kar sakta hai)\??$/i.test(String(text).trim());
+}
 
 const ACTION_VERBS = /\b(banao|bana\s*do|bana\s*de|create|make|add|rename|badlo|badal|delete|hatao?|remove|slowmode|nickname|bhej|bhejo|send|post|karo)\b/i;
 
@@ -98,7 +169,7 @@ async function classify(text) {
     if (match) {
       try {
         const parsed = JSON.parse(match[0]);
-        if (['chat', 'build', 'list', 'delete'].includes(parsed.intent)) return parsed;
+        if (['chat', 'search', 'build', 'list', 'delete', 'act', 'terminal', 'repo'].includes(parsed.intent)) return parsed;
       } catch {
         /* fall through */
       }
@@ -203,9 +274,24 @@ module.exports = {
       return ctx.reply(card({ tone: 'ok', emojiKey: 'max_chart', title: 'Daily limit updated', body: `${capped} answers/user/day`, footer: 'Env default: AI_DAILY_LIMIT' }));
     }
 
+    // `!ai tools` — fixed answer, no model call.
+    if (wantsTools(prompt)) {
+      return ctx.reply(card({
+        tone: 'info',
+        emojiKey: 'max_ai',
+        title: `MAX AI — ${TOOL_TOTAL} tools`,
+        body: 'Seedha `!ai <kaam>` likho — baaki main samajh leta hoon. Permission na ho to batata hoon kaunsa chahiye.',
+        fields: TOOLS.map((tool) => ({
+          name: `${tool.title} (${tool.count})`,
+          value: cut(`${tool.list}\n${tool.use[0]}`, 300),
+        })),
+        footer: 'Max AI • Developed By @notmaxxz • real shell/nmap deliberately nahi',
+      }));
+    }
+
     // The model decides what the message means: chat, build a command, list, or delete.
     const intent = await classify(prompt);
-    if (intent.intent !== 'chat') {
+    if (!['chat', 'search'].includes(intent.intent)) {
       if (!ctx.guild) return ctx.reply(err('Server only', 'Custom commands sirf server me ban sakte hain.'));
       const allowed = ctx.member?.permissions?.has?.('ManageGuild') || owners.isOwner(ctx.author.id);
       if (intent.intent === 'terminal') {
@@ -221,6 +307,10 @@ module.exports = {
       }
 
       if (intent.intent === 'repo') {
+        // GitHub write is the owner's repo: only the bot owner may trigger it.
+        if (!owners.isOwner(ctx.author.id)) {
+          return ctx.reply(err('Permission needed', 'GitHub me file likhna sirf bot owner ke liye hai.'));
+        }
         if (!repoWriter.configured()) {
           return ctx.reply(warn('GitHub write off', 'Panel me `GITHUB_TOKEN` (fine-grained, Contents: read+write) aur `GITHUB_REPO=owner/name` daalo, phir restart.', {
             fields: [{ name: 'Likh sakta hoon', value: repoWriter.ALLOWED_PREFIXES.join(', ') }],
@@ -357,7 +447,7 @@ module.exports = {
 
     await ctx.defer(false);
 
-    if (wantsWeb(prompt) && searchLib.provider()) {
+    if ((wantsWeb(prompt) || intent.intent === 'search') && searchLib.provider()) {
       const found = await searchLib.search(prompt, { limit: 5 });
       if (found.ok) {
         sources = found.results;
@@ -462,6 +552,9 @@ module.exports = {
   planAction,
   terminal: (raw) => pyterm.run(raw),
   CAPABILITIES,
+  TOOLS,
+  TOOL_TOTAL,
+  wantsTools,
   wantsLimit,
   wantsWeb,
   wantsStatus,

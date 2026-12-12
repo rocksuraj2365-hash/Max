@@ -5,8 +5,9 @@
  *
  * Any OpenAI-compatible endpoint works (OpenAI, Groq, OpenRouter, Together, local vLLM):
  *   AI_API_KEY   required — the secret is read from the environment, never logged
- *   AI_BASE_URL  default https://api.openai.com/v1
- *   AI_MODEL     default gpt-4o-mini
+ *   AI_PROVIDER  `groq` (auto-detected for `gsk_` keys) or leave empty for OpenAI-compatible
+ *   AI_BASE_URL  default https://api.openai.com/v1 (https://api.groq.com/openai/v1 for Groq)
+ *   AI_MODEL     default gpt-4o-mini (llama-3.3-70b-versatile on Groq)
  *
  * Returns { ok: true, text, model } or { ok: false, reason } — never throws for an
  * expected failure, so the command can show a friendly card instead of a stack trace.
@@ -14,14 +15,26 @@
 
 const DEFAULT_BASE = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
+const GROQ_BASE = 'https://api.groq.com/openai/v1';
+const GROQ_MODEL = 'llama-3.3-70b-versatile';
 const MAX_PROMPT = 2000;
 const TIMEOUT_MS = 25000;
 
-function config() {
+/**
+ * Work out the endpoint. A Groq key (`gsk_…`) or `AI_PROVIDER=groq` switches to Groq's
+ * OpenAI-compatible API automatically, so nothing else has To be configured.
+ */
+function config(env = process.env) {
+  const key = env.AI_API_KEY || '';
+  const provider = (env.AI_PROVIDER || '').toLowerCase();
+  const groq = provider === 'groq' || (!provider && key.startsWith('gsk_'));
+  const base = env.AI_BASE_URL || (groq ? GROQ_BASE : DEFAULT_BASE);
+  const model = env.AI_MODEL || (groq ? GROQ_MODEL : DEFAULT_MODEL);
   return {
-    key: process.env.AI_API_KEY || '',
-    base: (process.env.AI_BASE_URL || DEFAULT_BASE).replace(/\/+$/, ''),
-    model: process.env.AI_MODEL || DEFAULT_MODEL,
+    key,
+    base: base.replace(/\/+$/, ''),
+    model,
+    provider: groq ? 'groq' : provider || 'openai-compatible',
   };
 }
 
@@ -107,4 +120,15 @@ function explain(result) {
   }
 }
 
-module.exports = { ask, explain, configured, config, clampPrompt, MAX_PROMPT, DEFAULT_BASE, DEFAULT_MODEL };
+module.exports = {
+  ask,
+  explain,
+  configured,
+  config,
+  clampPrompt,
+  MAX_PROMPT,
+  DEFAULT_BASE,
+  DEFAULT_MODEL,
+  GROQ_BASE,
+  GROQ_MODEL,
+};

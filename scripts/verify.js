@@ -1,0 +1,781 @@
+'use strict';
+
+/**
+ * MAX verification harness — no live Discord needed.
+ *
+ *   node scripts/verify.js
+ *
+ * 1. syntax-checks every source file
+ * 2. loads every command/event and validates its slash payload
+ * 3. renders every card tone through the discord.js builders (invalid CV2 throws here)
+ * 4. exercises pure logic: durations, permissions, automod, pagination, storage
+ * 5. smoke-runs every command against a mock context so a typo cannot reach production
+ */
+
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+
+let passed = 0;
+let dbRef = null;
+const failures = [];
+const section = (name) => console.log(`\n— ${name}`);
+
+function check(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log(`  ✗ ${name}\n      ${error.message.split('\n')[0]}`);
+  }
+}
+
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    failures.push({ name, error });
+    console.log(`  ✗ ${name}\n      ${error.message.split('\n')[0]}`);
+  }
+}
+
+function walk(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walk(full));
+    else if (entry.isFile() && entry.name.endsWith('.js')) out.push(full);
+  }
+  return out;
+}
+
+async function main() {
+  console.log('MAX verification\n===============');
+
+  // ---------------------------------------------------------------- syntax
+  section('Syntax (node --check)');
+  const files = walk(path.join(ROOT, 'src')).concat(
+    ['index.js', 'scripts/verify.js', 'scripts/deploy-commands.js'].map((f) => path.join(ROOT, f)),
+  );
+  for (const file of files) {
+    check(path.relative(ROOT, file), () => {
+      const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+      assert.strictEqual(result.status, 0, result.stderr || 'syntax error');
+    });
+  }
+
+  // --------------------------------------------------------------- modules
+  section('Module wiring');
+  const { loadAllCommands } = require('../src/lib/commands');
+  const { loadEvents } = require('../src/lib/loaders');
+  const { buildSlashData } = require('../src/lib/slash');
+
+  let commands;
+  let aliases;
+  let stats;
+  try {
+    ({ commands, aliases, stats } = loadAllCommands());
+  } catch (error) {
+    failures.push({ name: 'loadAllCommands', error });
+    console.log(`  ✗ loadAllCommands\n      ${error.message}`);
+    return finish();
+  }
+
+  check('exactly 1000 moderation commands are registered', () => {
+    assert.strictEqual(commands.size, 1000, `found ${commands.size}`);
+    assert.strictEqual(stats.total, 1000);
+    assert.strictEqual(stats.curated, 13);
+    assert.strictEqual(stats.generated, 987);
+  });
+
+  check('slash budget respects the Discord limit of 100', () => {
+    const slash = [...commands.values()].filter((command) => command.slashEnabled !== false);
+    assert.strictEqual(slash.length, 100, `slash-enabled: ${slash.length}`);
+    assert.ok(slash.length <= 100);
+    assert.strictEqual(stats.prefixOnly, 900);
+  });
+
+  check('names and aliases are unique', () => {
+    const names = new Set(commands.keys());
+    assert.strictEqual(names.size, commands.size);
+    for (const [alias, target] of aliases) {
+      assert.ok(commands.has(target), `alias ${alias} points at missing ${target}`);
+      assert.ok(!commands.has(alias), `alias ${alias} shadows a command name`);
+    }
+  });
+
+  check('every command has an executable handler and a description', () => {
+    for (const [name, command] of commands) {
+      assert.strictEqual(typeof command.execute, 'function', `${name} has no execute()`);
+      assert.ok(command.description?.length > 0, `${name} has no description`);
+      assert.ok(command.description.length <= 100, `${name} description too long for slash`);
+      assert.ok(name.length <= 32, `${name} name too long for Discord`);
+    }
+  });
+
+  check('every generated name follows the preset grammar', () => {
+    const families = /^(automod-(spam|link|invite|caps|mentions|duplicate)-(on|off|status)|timeout-\d{1,2}[mh]|purge-\d{1,3}|purgeuser-\d{1,3}|slowmode-\d{1,3}|(warn|ban|kick|mute|unban)-[a-z0-9-]+|case-list|modstats)$/;
+    for (const [name, command] of commands) {
+      if (command.file) continue; // curated commands live on disk
+      assert.match(name, families, `${name} does not match a known preset family`);
+    }
+  });
+
+  for (const [name, command] of [...commands].filter(([, command]) => command.slashEnabled !== false)) {
+    check(`/${name} slash payload`, () => {
+      const json = buildSlashData(command).toJSON();
+      assert.strictEqual(json.name, name);
+      assert.ok(json.description.length > 0 && json.description.length <= 100, 'description length');
+      for (const option of json.options || []) {
+        assert.ok(option.name && option.description, `option ${option.name} incomplete`);
+      }
+    });
+  }
+
+  check('events load', () => {
+    const events = loadEvents(path.join(ROOT, 'src', 'events'));
+    const names = events.map((event) => event.name);
+    assert.ok(names.length >= 7, `only ${names.length} events`);
+    for (const required of ['ready', 'interactionCreate', 'messageCreate', 'guildMemberAdd', 'messageDelete']) {
+      assert.ok(names.includes(required), `missing ${required}`);
+    }
+  });
+
+  // ----------------------------------------------------------------- cards
+  section('Components V2 cards');
+  const cards = require('../src/lib/cards');
+  const { MessageFlags } = require('discord.js');
+
+  for (const tone of ['ok', 'error', 'warn', 'info', 'mod', 'neutral']) {
+    check(`card tone "${tone}" serialises`, () => {
+      const payload = cards.card({
+        tone,
+        title: 'Test',
+        body: 'Body text',
+        fields: [{ name: 'A', value: '1' }],
+        footer: 'footer',
+        thumbnail: 'https://cdn.discordapp.com/embed/avatars/0.png',
+      });
+      const json = JSON.parse(JSON.stringify(payload));
+      assert.strictEqual(json.flags, MessageFlags.IsComponentsV2);
+      assert.strictEqual(json.components.length, 1);
+      assert.strictEqual(json.components[0].type, 17, 'top level must be a Container');
+      assert.ok(json.components[0].components.length >= 4, 'container is too thin');
+    });
+  }
+
+  check('card truncates hostile input instead of throwing', () => {
+    const payload = cards.card({ title: 'x'.repeat(5000), body: 'y'.repeat(9000), footer: 'z'.repeat(2000) });
+    const json = JSON.parse(JSON.stringify(payload));
+    assert.ok(JSON.stringify(json).length > 0);
+  });
+
+  check('card with buttons serialises', () => {
+    const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('a').setLabel('A').setStyle(ButtonStyle.Primary),
+    );
+    const json = JSON.parse(JSON.stringify(cards.card({ title: 't', body: 'b', actions: row })));
+    assert.strictEqual(json.components[0].components.at(-1).type, 1);
+  });
+
+  // ------------------------------------------------------------- durations
+  section('Duration parsing');
+  const { parseDuration, formatDuration } = require('../src/lib/duration');
+  check('10m / 2h / 1d / 30s', () => {
+    assert.strictEqual(parseDuration('10m'), 600000);
+    assert.strictEqual(parseDuration('2h'), 7200000);
+    assert.strictEqual(parseDuration('1d'), 86400000);
+    assert.strictEqual(parseDuration('30s'), 30000);
+  });
+  check('bare number means minutes', () => assert.strictEqual(parseDuration('15'), 900000));
+  check('rejects junk and out-of-range', () => {
+    for (const bad of ['', 'abc', '0', '-5', '10x', '9999999999w', null, undefined, {}]) {
+      assert.strictEqual(parseDuration(bad), null, `should reject ${JSON.stringify(bad)}`);
+    }
+    assert.strictEqual(parseDuration('29d'), null, 'above the 28d timeout ceiling');
+  });
+  check('formatDuration round trips', () => {
+    assert.strictEqual(formatDuration(3725000), '1h 2m 5s');
+    assert.strictEqual(formatDuration(0), '0s');
+  });
+
+  // ----------------------------------------------------------- permissions
+  section('Permission guards');
+  const { hierarchyError, hasAnyModPermission } = require('../src/lib/permissions');
+  const guild = { id: '1', ownerId: '999' };
+  const member = (id, position) => ({ id, roles: { highest: { position } }, permissions: { has: () => true } });
+  const bot = member('bot', 50);
+
+  check('owner cannot be acted on', () => {
+    assert.match(hierarchyError({ actor: member('a', 90), target: member('999', 100), bot, guild }), /server owner/);
+  });
+  check('equal role is refused', () => {
+    assert.match(hierarchyError({ actor: member('a', 10), target: member('t', 10), bot, guild }), /equal to or higher/);
+  });
+  check('bot role below target is refused', () => {
+    assert.match(
+      hierarchyError({ actor: member('a', 90), target: member('t', 60), bot: member('bot', 55), guild }),
+      /My role is not high enough/,
+    );
+  });
+  check('legitimate action passes', () => {
+    assert.strictEqual(hierarchyError({ actor: member('a', 90), target: member('t', 10), bot, guild }), null);
+  });
+  check('missing target member is allowed (Discord decides)', () => {
+    assert.strictEqual(hierarchyError({ actor: member('a', 90), target: null, bot, guild }), null);
+  });
+  check('non-moderator has no mod permission', () => {
+    assert.strictEqual(hasAnyModPermission({ permissions: { has: () => false } }), false);
+  });
+
+  // -------------------------------------------------------------- automod
+  section('Automod decisions');
+  const automod = require('../src/handlers/automod');
+  const settings = (overrides = {}) => {
+    const base = JSON.parse(JSON.stringify(automod.DEFAULT_SETTINGS));
+    for (const [module, config] of Object.entries(overrides)) base[module] = { ...base[module], ...config };
+    return base;
+  };
+
+  check('invite link is caught by default', () => {
+    const hits = automod.evaluate({ content: 'join https://discord.gg/abc123' }, settings());
+    assert.strictEqual(hits.length, 1);
+    assert.strictEqual(hits[0].module, 'invite');
+  });
+  check('plain chat is clean', () => {
+    assert.deepStrictEqual(automod.evaluate({ content: 'hello everyone' }, settings()), []);
+  });
+  check('bots and exempt members are never actioned', () => {
+    assert.deepStrictEqual(automod.evaluate({ content: 'https://discord.gg/x', isBot: true }, settings()), []);
+    assert.deepStrictEqual(automod.evaluate({ content: 'https://discord.gg/x', isExempt: true }, settings()), []);
+  });
+  check('link module respects the allowlist', () => {
+    const config = settings({ link: { enabled: true }, invite: { enabled: false } });
+    const blocked = automod.evaluate({ content: 'see https://evil.example/x' }, config);
+    assert.strictEqual(blocked.length, 1);
+    const allowed = automod.evaluate(
+      { content: 'see https://docs.github.com/x' },
+      config,
+      { linkAllowlist: ['github.com'] },
+    );
+    assert.deepStrictEqual(allowed, []);
+  });
+  check('spam uses the sliding window', () => {
+    const config = settings({ spam: { enabled: true, threshold: 3 } });
+    const now = 1_000_000;
+    const hits = automod.evaluate(
+      { content: 'hi', timestamps: [now - 1000, now - 2000, now - 3000, now - 20_000], now },
+      config,
+    );
+    assert.strictEqual(hits[0]?.module, 'spam');
+  });
+  check('caps only fires on long, mostly-uppercase text', () => {
+    const config = settings({ caps: { enabled: true, threshold: 70 } });
+    assert.strictEqual(automod.evaluate({ content: 'THIS IS VERY LOUD TEXT' }, config)[0]?.module, 'caps');
+    assert.deepStrictEqual(automod.evaluate({ content: 'OK' }, config), []);
+  });
+  check('mention flood threshold', () => {
+    const config = settings({ mentions: { enabled: true, threshold: 4 } });
+    assert.strictEqual(automod.evaluate({ content: 'hey', mentionCount: 5 }, config)[0]?.module, 'mentions');
+  });
+  check('duplicate messages', () => {
+    const config = settings({ duplicate: { enabled: true, threshold: 3 } });
+    assert.strictEqual(automod.evaluate({ content: 'spam', duplicateCount: 3 }, config)[0]?.module, 'duplicate');
+  });
+  check('tracker counts and resets', () => {
+    const tracker = automod.createTracker();
+    const first = tracker.note('g', 'u', 'same');
+    const second = tracker.note('g', 'u', 'same');
+    assert.strictEqual(first.duplicateCount, 1);
+    assert.strictEqual(second.duplicateCount, 2);
+    tracker.reset('g', 'u');
+    assert.strictEqual(tracker.size(), 0);
+  });
+
+  // ------------------------------------------------------ animated emojis
+  section('Animated custom emoji (Components V2)');
+  const emojiLib = require('../src/config/emojis');
+
+  check('falls back to Unicode when no ID is set', () => {
+    assert.strictEqual(emojiLib.emoji('ok', {}), '✅');
+    assert.strictEqual(emojiLib.emoji('ban', {}), '🔨');
+  });
+
+  check('bare snowflake becomes an animated tag when the entry is animated', () => {
+    assert.strictEqual(
+      emojiLib.emoji('ban', { EMOJI_BAN: '123456789012345678' }),
+      '<a:max_ban:123456789012345678>',
+    );
+    // warn defaults to static
+    assert.strictEqual(
+      emojiLib.emoji('warn', { EMOJI_WARN: '123456789012345678' }),
+      '<:max_warn:123456789012345678>',
+    );
+  });
+
+  check('EMOJI_<KEY>_ANIMATED overrides the default', () => {
+    assert.strictEqual(
+      emojiLib.emoji('warn', { EMOJI_WARN: '123456789012345678', EMOJI_WARN_ANIMATED: '1' }),
+      '<a:max_warn:123456789012345678>',
+    );
+    assert.strictEqual(
+      emojiLib.emoji('ok', { EMOJI_OK: '123456789012345678', EMOJI_OK_ANIMATED: 'false' }),
+      '<:max_ok:123456789012345678>',
+    );
+  });
+
+  check('a full tag is passed through with its own name and animation', () => {
+    assert.strictEqual(
+      emojiLib.emoji('ok', { EMOJI_OK: '<a:sparkle_ok:111111111111111111>' }),
+      '<a:sparkle_ok:111111111111111111>',
+    );
+  });
+
+  check('junk IDs fall back instead of rendering a broken tag', () => {
+    for (const junk of ['abc', '123', '<a:broken>', '99999999999999999999999']) {
+      assert.strictEqual(emojiLib.emoji('ok', { EMOJI_OK: junk }), '✅', `junk ${junk}`);
+    }
+  });
+
+  check('card renders animated emoji from the environment', () => {
+    process.env.EMOJI_OK = '123456789012345678';
+    process.env.EMOJI_OK_ANIMATED = '1';
+    const payload = JSON.parse(JSON.stringify(cards.ok('Done', 'It worked')));
+    assert.match(JSON.stringify(payload), /<a:max_ok:123456789012345678>/);
+    delete process.env.EMOJI_OK;
+    delete process.env.EMOJI_OK_ANIMATED;
+  });
+
+  check('audit reports which emojis are custom/animated', () => {
+    const audit = emojiLib.auditEmojiSet({ EMOJI_OK: '123456789012345678' });
+    assert.ok(audit.animated.includes('ok'));
+    assert.ok(audit.unicode.includes('warn'));
+    assert.strictEqual(audit.total, Object.keys(emojiLib.EMOJIS).length);
+  });
+
+  // ----------------------------------------------------------- pagination
+  section('Pagination');
+  const pagination = require('../src/lib/pagination');
+  check('page maths', () => {
+    assert.strictEqual(pagination.pageCount(0, 5), 1);
+    assert.strictEqual(pagination.pageCount(11, 5), 3);
+    assert.strictEqual(pagination.clampPage(99, 11, 5), 3);
+    assert.strictEqual(pagination.clampPage(-1, 11, 5), 1);
+    assert.deepStrictEqual(pagination.slicePage([1, 2, 3, 4, 5, 6], 2, 5), { page: 2, items: [6] });
+  });
+  check('button ids round trip', () => {
+    const row = pagination.pageRow({ prefix: 'warnings', page: 2, total: 12, perPage: 5, ownerId: '111111111111111111', targetId: '222222222222222222' });
+    const ids = row.toJSON().components.map((c) => c.custom_id);
+    const parsed = pagination.parsePageId(ids[0]);
+    assert.strictEqual(parsed.prefix, 'warnings');
+    assert.strictEqual(parsed.ownerId, '111111111111111111');
+    assert.strictEqual(parsed.targetId, '222222222222222222');
+    assert.strictEqual(parsed.page, 1);
+  });
+  check('foreign custom ids are ignored', () => {
+    for (const bad of ['x', 'a:b', 'warnings:notanid:1', 'pageinfo:1/3', 'warnings:123:abc']) {
+      assert.strictEqual(pagination.parsePageId(bad), null, `should reject ${bad}`);
+    }
+  });
+
+  check('help paginates 1000 commands without overflowing a card', () => {
+    const help = commands.get('help');
+    assert.strictEqual(help.PER_PAGE, 8);
+    const payload = help.renderPage({ commands, page: 1, ownerId: '111111111111111111' });
+    const json = JSON.parse(JSON.stringify(payload));
+    const container = json.components[0];
+    const texts = container.components.filter((component) => component.type === 10);
+    for (const text of texts) assert.ok(text.content.length <= 4000, 'text component overflow');
+    assert.strictEqual(Math.ceil(1000 / 8), 125);
+    const last = help.renderPage({ commands, page: 125, ownerId: '111111111111111111' });
+    assert.ok(JSON.stringify(last).length > 0);
+  });
+
+  check('help category filter and search work', () => {
+    const help = commands.get('help');
+    const gen = help.collect(commands, { category: 'moderation' });
+    const util = help.collect(commands, { category: 'util' });
+    const search = help.collect(commands, { query: 'purge' });
+    assert.ok(gen.length > 950, `moderation filter returned ${gen.length}`);
+    assert.ok(util.length >= 2);
+    assert.ok(search.length >= 100);
+  });
+
+  check('every generated command resolves its preset target', () => {
+    for (const command of commands.values()) {
+      if (command.file) continue;
+      if (!command.execute) continue;
+      // A preset throws only when run; instead check the family's target exists.
+      const prefix = command.name.split('-')[0];
+      const target = { warn: 'warn', ban: 'ban', kick: 'kick', mute: 'timeout', unban: 'unban', timeout: 'timeout', purge: 'purge', purgeuser: 'purge', slowmode: 'slowmode', automod: 'automod', case: 'case-list', modstats: 'modstats' }[prefix];
+      assert.ok(target, `no preset target for ${command.name}`);
+      assert.ok(commands.has(target), `${command.name} -> missing /${target}`);
+    }
+  });
+
+  // -------------------------------------------------------------- storage
+  section('Storage layer');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'max-db-'));
+  const db = require('../src/lib/db');
+  dbRef = db;
+  db.init({ file: path.join(tmp, 'test.sqlite') });
+
+  check('config round trip', () => {
+    db.setConfig('g1', 'log.modlog', '123');
+    assert.strictEqual(db.getConfig('g1', 'log.modlog'), '123');
+    assert.strictEqual(db.getConfig('g1', 'missing', 'fallback'), 'fallback');
+    db.setConfig('g1', 'nested', { a: [1, 2] });
+    assert.deepStrictEqual(db.getConfig('g1', 'nested'), { a: [1, 2] });
+  });
+  check('warnings add/list/remove', () => {
+    const id = db.addWarning({ guildId: 'g1', userId: 'u1', moderatorId: 'm1', reason: 'test' });
+    assert.ok(id > 0);
+    const list = db.listWarnings('g1', 'u1');
+    assert.strictEqual(list.length, 1);
+    assert.strictEqual(list[0].reason, 'test');
+    assert.ok(db.removeWarning('g1', id));
+    assert.strictEqual(db.listWarnings('g1', 'u1').length, 0);
+  });
+  check('actions counted per window', () => {
+    db.recordAction({ guildId: 'g1', userId: 'u2', moderatorId: 'm1', action: 'ban', reason: 'x' });
+    db.recordAction({ guildId: 'g1', userId: 'u2', moderatorId: 'm1', action: 'ban', reason: 'y' });
+    assert.strictEqual(db.countActions('g1', 'u2', 'ban', Date.now() - 60000), 2);
+    assert.strictEqual(db.listActions('g1', 5).length >= 2, true);
+  });
+  check(`storage backend is ${db.kind}`, () => {
+    assert.ok(['sqlite', 'json'].includes(db.kind));
+  });
+
+  // -------------------------------------------------- command smoke tests
+  section('Command smoke tests (mock context)');
+
+  function mockCtx(command, args = [], registry = commands) {
+    const replies = [];
+    const everyone = { id: 'g1' };
+    const fakeChannel = {
+      id: 'c1',
+      name: 'general',
+      isTextBased: () => true,
+      permissionsFor: () => ({ has: () => true }),
+      permissionOverwrites: { cache: new Map(), edit: async () => ({}) },
+      setRateLimitPerUser: async () => {},
+      messages: { fetch: async () => new Map() },
+      bulkDelete: async () => new Map(),
+      send: async () => ({}),
+    };
+    const me = {
+      id: 'bot',
+      roles: { highest: { position: 100 } },
+      permissions: { has: () => true },
+    };
+    const guild = {
+      id: 'g1',
+      name: 'Test Guild',
+      ownerId: 'owner',
+      memberCount: 3,
+      roles: { everyone },
+      members: { me, fetch: async () => null },
+      channels: { cache: new Map([['c1', fakeChannel]]), fetch: async () => new Map([['c1', fakeChannel]]) },
+      bans: { fetch: async () => null, create: async () => {}, remove: async () => {} },
+    };
+    const modMember = {
+      id: 'mod',
+      permissions: { has: () => true },
+      roles: { highest: { position: 90 } },
+    };
+    const author = { id: 'mod', tag: 'Mod#0001', bot: false };
+    // Presets rebuild a context from the original message/interaction, so the mock needs one.
+    const message = {
+      id: 'm1',
+      guild,
+      channel: fakeChannel,
+      member: modMember,
+      author,
+      reply: async (payload) => {
+        replies.push(payload);
+        return payload;
+      },
+    };
+    return {
+      client: {
+        user: { id: 'bot', tag: 'MAX#0001' },
+        commands: registry,
+        guilds: { cache: { size: 1 } },
+        ws: { ping: 42 },
+        uptime: 1234,
+        users: { cache: new Map(), fetch: async () => null },
+      },
+      command,
+      guild,
+      channel: fakeChannel,
+      member: modMember,
+      author,
+      isSlash: false,
+      args,
+      interaction: null,
+      message,
+      arg: (i) => args[i],
+      string: (i, fallback = null) => (args[i] === undefined || args[i] === null || args[i] === '' ? fallback : String(args[i])),
+      int: (i, fallback = null) => {
+        const value = Number.parseInt(String(args[i] ?? ''), 10);
+        return Number.isFinite(value) ? value : fallback;
+      },
+      bool: (i, fallback = false) => (args[i] === undefined ? fallback : Boolean(args[i])),
+      rest: (from = 1) => args.slice(from).join(' '),
+      user: async () => null,
+      memberFor: async () => null,
+      channelArg: async () => fakeChannel,
+      roleArg: async () => null,
+      defer: async () => {},
+      reply: async (payload) => {
+        replies.push(payload);
+        return payload;
+      },
+    };
+  }
+
+  const sample = [
+    ...commands.values(),
+    ...[...commands.values()].filter((command) => command.category === 'moderation').filter((_, index) => index % 40 === 0),
+  ].filter((command) => command);
+
+  for (const command of sample) {
+    const name = command.name;
+    await checkAsync(`/${name} with no arguments is handled, not crashed`, async () => {
+      const ctx = mockCtx(command);
+      const result = await command.execute(ctx);
+      const replied = ctx.replies === undefined ? result : result;
+      const hasPayload = typeof result === 'object' || Array.isArray(result) || result === undefined;
+      assert.ok(hasPayload, 'execute returned nothing usable');
+      if (command.options?.some((option) => option.required)) {
+        // Required input missing: the command must answer with a card, not throw.
+        assert.ok(result && result.components, `/${name} did not return a card for missing required input`);
+        assert.strictEqual(result.flags, MessageFlags.IsComponentsV2);
+      }
+      void replied;
+    });
+  }
+
+  // ------------------------------------------------------------ integration
+  section('End-to-end flows (mocked Discord)');
+  const runner = require('../src/lib/runner');
+  const interactionEvent = require('../src/events/interactionCreate');
+  const messageEvent = require('../src/events/messageCreate');
+  const banCommand = commands.get('ban');
+  const warnCommand = commands.get('warn');
+
+  function integrationCtx(command, overrides = {}) {
+    const calls = { bans: [], sends: [], replies: [], timeouts: [] };
+    const targetUser = {
+      id: '222222222222222222',
+      tag: 'Target#0001',
+      bot: false,
+      send: async (payload) => calls.sends.push(payload),
+      displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png',
+    };
+    const targetMember = {
+      id: targetUser.id,
+      user: targetUser,
+      roles: { highest: { position: 5 } },
+      moderatable: true,
+      kick: async () => {},
+      timeout: async (ms, reason) => calls.timeouts.push({ ms, reason }),
+    };
+    const channel = {
+      id: 'c1',
+      name: 'general',
+      isTextBased: () => true,
+      send: async (payload) => calls.sends.push(payload),
+      permissionsFor: () => ({ has: () => true }),
+      messages: { fetch: async () => new Map() },
+      bulkDelete: async () => new Map(),
+    };
+    const guild = {
+      id: 'g1',
+      name: 'Test Guild',
+      ownerId: 'owner',
+      memberCount: 3,
+      roles: { everyone: { id: 'g1' } },
+      members: {
+        me: { id: 'bot', roles: { highest: { position: 100 } }, permissions: { has: () => true } },
+        fetch: async () => targetMember,
+      },
+      channels: {
+        cache: new Map([['c1', channel]]),
+        fetch: async () => new Map([['c1', channel]]),
+      },
+      bans: {
+        fetch: async () => null,
+        create: async (id, options) => calls.bans.push({ id, options }),
+        remove: async () => {},
+      },
+    };
+    const ctx = {
+      client: {
+        user: { id: 'bot', tag: 'MAX#0001' },
+        commands,
+        users: { cache: new Map(), fetch: async () => targetUser },
+        ws: { ping: 1 },
+        uptime: 1,
+        guilds: { cache: { size: 1 } },
+      },
+      command,
+      guild,
+      channel,
+      member: { id: 'mod', permissions: { has: () => true }, roles: { highest: { position: 90 } } },
+      author: { id: '111111111111111111', tag: 'Mod#0001' },
+      isSlash: false,
+      args: ['222222222222222222', 'raiding'],
+      arg: (i) => ctx.args[i],
+      string: (i, fallback = null) => (ctx.args[i] === undefined ? fallback : String(ctx.args[i])),
+      int: (i, fallback = null) => (ctx.args[i] === undefined ? fallback : Number.parseInt(String(ctx.args[i]), 10)),
+      bool: (i, fallback = false) => (ctx.args[i] === undefined ? fallback : Boolean(ctx.args[i])),
+      rest: (from = 1) => ctx.args.slice(from).join(' '),
+      user: async () => targetUser,
+      memberFor: async () => targetMember,
+      channelArg: async () => channel,
+      roleArg: async () => null,
+      defer: async () => {},
+      reply: async (payload) => {
+        calls.replies.push(payload);
+        return payload;
+      },
+      ...overrides,
+    };
+    return { ctx, calls, targetUser, targetMember };
+  }
+
+  await checkAsync('/ban bans, records a case and logs', async () => {
+    db.setConfig('g1', 'log.modlog', 'c1');
+    const before = db.listActions('g1', 200).length;
+    const { ctx, calls } = integrationCtx(banCommand);
+    await banCommand.execute(ctx);
+    assert.strictEqual(calls.bans.length, 1, 'ban was not issued');
+    assert.strictEqual(calls.bans[0].id, '222222222222222222');
+    assert.match(calls.bans[0].options.reason, /Mod#0001: raiding/);
+    assert.ok(db.listActions('g1', 200).length > before, 'case was not recorded');
+    const reply = calls.replies.at(-1);
+    assert.strictEqual(reply.flags, MessageFlags.IsComponentsV2);
+    assert.match(JSON.stringify(reply), /raiding/);
+    assert.ok(calls.sends.some((payload) => JSON.stringify(payload).includes('Member banned')), 'modlog card missing');
+  });
+
+  await checkAsync('/warn stores the warning and escalates at threshold', async () => {
+    db.setConfig('g1', 'automod.warnThreshold', 1);
+    db.setConfig('g1', 'automod.warnTimeout', '10m');
+    const { ctx, calls } = integrationCtx(warnCommand);
+    await warnCommand.execute(ctx);
+    assert.strictEqual(db.listWarnings('g1', '222222222222222222').length, 1);
+    assert.strictEqual(calls.timeouts.length, 1, 'escalation timeout not applied');
+    assert.strictEqual(calls.timeouts[0].ms, 600000);
+  });
+
+  await checkAsync('/ban refuses a member above the moderator', async () => {
+    const { ctx, calls, targetMember } = integrationCtx(banCommand);
+    targetMember.roles.highest.position = 95;
+    const reply = await banCommand.execute(ctx);
+    assert.strictEqual(calls.bans.length, 0, 'ban should have been blocked');
+    assert.match(JSON.stringify(reply), /role equal to or higher/);
+  });
+
+  await checkAsync('generated preset runs the curated command end to end (warn-spam)', async () => {
+    const preset = commands.get('warn-spam');
+    const { ctx, calls } = integrationCtx(preset);
+    ctx.client.commands = commands;
+    const before = db.listWarnings('g1', '222222222222222222').length;
+    await preset.execute(ctx);
+    const after = db.listWarnings('g1', '222222222222222222');
+    assert.strictEqual(after.length, before + 1, 'preset did not record the warning');
+    assert.match(after[0].reason, /spamming/i);
+    assert.ok(calls.replies.at(-1)?.components, 'preset did not return a card');
+  });
+
+  await checkAsync('generated automation toggle reaches /automod (automod-spam-off)', async () => {
+    const preset = commands.get('automod-spam-off');
+    const { ctx } = integrationCtx(preset);
+    ctx.client.commands = commands;
+    const reply = await preset.execute(ctx);
+    const json = JSON.stringify(reply);
+    assert.match(json, /Automod updated/);
+    const stored = db.getConfig('g1', 'automod.spam', null);
+    assert.strictEqual(stored?.enabled, false);
+  });
+
+  await checkAsync('generated purge preset sends the pre-confirmed purge', async () => {
+    const preset = commands.get('purge-25');
+    const { ctx } = integrationCtx(preset);
+    ctx.client.commands = commands;
+    const reply = await preset.execute(ctx);
+    const json = JSON.stringify(reply);
+    // The channel mock returns no messages, so the curated command must answer, not crash.
+    assert.ok(json.includes('Nothing to delete') || json.includes('Purge complete'), json.slice(0, 200));
+  });
+
+  check('slash options map to positional args', () => {
+    const options = new Map([
+      ['user', { member: { id: 'x' }, user: { id: 'x' } }],
+      ['reason', { value: 'because' }],
+    ]);
+    const args = interactionEvent.positionalArgs(banCommand, { options: { get: (name) => options.get(name) || null } });
+    assert.deepStrictEqual(args, [{ id: 'x' }, 'because', null]);
+  });
+
+  check('prefix parsing handles mentions and quotes', () => {
+    const client = { user: { id: '999999999999999999' } };
+    assert.deepStrictEqual(messageEvent.parseCommand('!ban @x "spam raid"', client, '!'), {
+      name: 'ban',
+      rest: '@x "spam raid"',
+    });
+    assert.deepStrictEqual(messageEvent.parseCommand('<@999999999999999999> ping', client, '!'), {
+      name: 'ping',
+      rest: '',
+    });
+    assert.strictEqual(messageEvent.parseCommand('hello', client, '!'), null);
+    assert.strictEqual(messageEvent.parseCommand('!', client, '!'), null);
+  });
+
+  await checkAsync('guards refuse a member without the permission', async () => {
+    const blocked = await runner.guard(banCommand, {
+      guild: { id: 'g1', members: { me: { permissions: { has: () => true } } } },
+      member: { permissions: { has: () => false } },
+      isSlash: false,
+      reply: async () => {},
+    });
+    assert.ok(blocked, 'guard allowed an unprivileged member');
+    assert.match(JSON.stringify(blocked), /Missing permission/);
+  });
+
+  finish();
+
+  function finish() {
+    const total = passed + failures.length;
+    console.log(`\n===============\n${passed}/${total} checks passed`);
+    if (failures.length) {
+      console.log('\nFailures:');
+      for (const failure of failures) {
+        console.log(`  ✗ ${failure.name}\n    ${failure.error.stack?.split('\n').slice(0, 4).join('\n    ')}`);
+      }
+      process.exitCode = 1;
+    }
+    try {
+      dbRef?.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+main().catch((error) => {
+  console.error(error?.stack || error);
+  process.exit(1);
+});

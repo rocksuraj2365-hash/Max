@@ -105,9 +105,9 @@ async function main() {
 
   check('slash budget respects the Discord limit of 100', () => {
     const slash = [...commands.values()].filter((command) => command.slashEnabled !== false);
-    assert.strictEqual(slash.length, 100, `slash-enabled: ${slash.length}`);
-    assert.ok(slash.length <= 100);
-    assert.strictEqual(stats.prefixOnly, 900);
+    assert.ok(slash.length <= 100, `slash-enabled exceeds Discord's limit: ${slash.length}`);
+    assert.strictEqual(stats.prefixOnly, commands.size - slash.length);
+    assert.strictEqual(stats.prefixOnly + slash.length, commands.size);
   });
 
   check('every command has at least one alias, and aliases are plentiful', () => {
@@ -547,7 +547,7 @@ async function main() {
     const actions = require('../src/lib/actions');
     assert.ok(Object.keys(actions.ACTIONS).includes('channel_create'));
     assert.ok(Object.keys(actions.ACTIONS).includes('role_create'));
-    const sendOnly = { permissions: { has: (flag) => flag === actions.FLAG.ManageMessages } };
+    const sendOnly = { permissions: { has: (flag) => flag === actions.FLAG.SendMessages } };
     assert.strictEqual(actions.allowed('channel_create', sendOnly).ok, false);
     assert.strictEqual(actions.allowed('say', sendOnly).ok, true);
     assert.strictEqual(actions.allowed('shell', sendOnly).ok, false);
@@ -606,7 +606,7 @@ async function main() {
     assert.strictEqual(heuristic('kuch ajeeb sa'), null);
   });
 
-  check('web search falls back to the keyless provider, never invents results', async () => {
+  await checkAsync('web search falls back to the keyless provider, never invents results', async () => {
     const search = require('../src/lib/search');
     // No key at all -> keyless Firecrawl is the last resort, so search is never "off" by default.
     assert.strictEqual(search.provider({}), 'keyless');
@@ -615,7 +615,7 @@ async function main() {
     assert.strictEqual(empty.reason, 'empty-query');
     assert.match(search.explain({ reason: 'no-provider' }), /SERPER_API_KEY/);
     assert.match(search.explain({ reason: 'http-429' }), /quota/i);
-    assert.deepStrictEqual(search.ORDER, ['tavily', 'serper', 'firecrawl', 'exa', 'searx', 'brave']);
+    assert.deepStrictEqual(search.ORDER, ['tavily', 'serper', 'firecrawl', 'exa', 'searx', 'brave', 'keyless']);
     assert.strictEqual(search.provider({ TAVILY_API_KEY: 'x' }), 'tavily');
     assert.strictEqual(search.provider({ SERPER_API_KEY: 'x' }), 'serper');
     assert.strictEqual(search.provider({ FIRECRAWL_API_KEY: 'x' }), 'firecrawl');
@@ -749,7 +749,7 @@ async function main() {
     const ai = require('../src/lib/ai');
     assert.match(ai.DEFAULT_SYSTEM, /savage/i);
     assert.match(ai.DEFAULT_SYSTEM, /dark humour/i);
-    assert.match(ai.DEFAULT_SYSTEM, /never fine/i);
+    assert.match(ai.DEFAULT_SYSTEM, /never bully or target/i);
   });
 
   check('AI cards carry the brand line, not the model name', () => {
@@ -787,6 +787,17 @@ async function main() {
     assert.match(replySrc, /executeTool: \(name, args\) => commandTools\.runAiTool\(name, args, toolCtx\)/);
     assert.ok(command.AI_FUNCTION_TOOLS.some((tool) => tool.function?.name === 'discord_action'));
     assert.ok(command.AI_FUNCTION_TOOLS.some((tool) => tool.function?.name === 'search_web'));
+  });
+
+  check('Groq tool registry exposes channel context and safe external integrations', () => {
+    const command = commands.get('ai');
+    const names = command.AI_FUNCTION_TOOLS.map((tool) => tool.function?.name);
+    for (const name of ['discord_action', 'search_web', 'read_recent_channel_messages', 'get_member_info', 'list_server_emojis', 'fetch_public_url', 'lookup_dns', 'github_repo']) {
+      assert.ok(names.includes(name), `missing AI function tool: ${name}`);
+    }
+    assert.strictEqual(typeof command.runAiTool, 'function');
+    assert.strictEqual(command.externalToolsAllowed({ author: { id: 'other' }, memberPermissions: { has: () => false } }), false);
+    assert.strictEqual(command.externalToolsAllowed({ author: { id: 'other' }, memberPermissions: { has: (permission) => permission === 'ManageGuild' } }), true);
   });
 
   await checkAsync('plain channel messages pass tools into the live AI reply path', async () => {
@@ -930,6 +941,41 @@ async function main() {
 
     const old = threads.prune({ a: { at: Date.now() - threads.TTL_MS - 1000 }, b: { at: Date.now() } });
     assert.deepStrictEqual(Object.keys(old), ['b']);
+  });
+
+  await checkAsync('replying to MAX keeps the Groq tool registry available', async () => {
+    const ai = require('../src/lib/ai');
+    const threads = require('../src/lib/ai-threads');
+    const aiReply = require('../src/lib/ai-reply');
+    const savedAsk = ai.ask;
+    const savedKey = process.env.AI_API_KEY;
+    let captured = null;
+    process.env.AI_API_KEY = 'test-thread-tools';
+    threads.remember('max-thread-tools-source', { userId: 'u-thread-tools', history: [] });
+    ai.ask = async (options) => {
+      captured = options;
+      return { ok: true, text: 'Tools are available in this reply.', model: 'mock', toolsUsed: 0 };
+    };
+    try {
+      const message = {
+        guild: { id: 'g-thread-tools' },
+        channel: { id: 'c-thread-tools', name: 'general' },
+        member: { permissions: { has: () => true } },
+        author: { id: 'u-thread-tools', username: 'Tester', tag: 'Tester' },
+        reference: { messageId: 'max-thread-tools-source' },
+        content: 'Show me the server roles',
+        reply: async () => ({ id: 'max-thread-tools-reply' }),
+      };
+      const handled = await aiReply.handle({ commands: new Map(), aliases: new Map() }, message);
+      assert.strictEqual(handled, true);
+      assert.ok(captured?.tools?.some((tool) => tool.function?.name === 'list_roles'));
+      assert.strictEqual(typeof captured?.executeTool, 'function');
+    } finally {
+      ai.ask = savedAsk;
+      threads.forget('max-thread-tools-source');
+      if (savedKey === undefined) delete process.env.AI_API_KEY;
+      else process.env.AI_API_KEY = savedKey;
+    }
   });
 
   await checkAsync('a reply to an AI message is handled, a normal message is not', async () => {

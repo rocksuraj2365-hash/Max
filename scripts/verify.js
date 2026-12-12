@@ -501,6 +501,26 @@ async function main() {
     assert.strictEqual(custom.list('g-store').length, 0);
   });
 
+  check('AI can really act: permission-gated Discord actions', async () => {
+    const actions = require('../src/lib/actions');
+    assert.ok(Object.keys(actions.ACTIONS).includes('channel_create'));
+    assert.ok(Object.keys(actions.ACTIONS).includes('role_create'));
+    const sendOnly = { permissions: { has: (flag) => flag === actions.FLAG.ManageMessages } };
+    assert.strictEqual(actions.allowed('channel_create', sendOnly).ok, false);
+    assert.strictEqual(actions.allowed('say', sendOnly).ok, true);
+    assert.strictEqual(actions.allowed('shell', sendOnly).ok, false);
+
+    const command = commands.get('ai');
+    const plan = command.fallbackAction('create a channel #rules');
+    assert.deepStrictEqual(plan, { action: 'channel_create', params: { name: 'rules', type: 'text' } });
+    assert.strictEqual(command.fallbackAction('slowmode 30').params.seconds, 30);
+    assert.strictEqual(command.fallbackAction('role banao Moderator').action, 'role_create');
+    assert.strictEqual(command.fallbackAction('channel me message bhejo: hello everyone').params.text, ' hello everyone'.trim());
+    assert.strictEqual(command.quickIntent('create a channel #rules').intent, 'act');
+    assert.match(command.CAPABILITIES, /channel create/i);
+    assert.match(command.CAPABILITIES, /Shell\/terminal nahi hai/i);
+  });
+
   check('command builder maps requests to safe actions', () => {
     const { heuristic } = require('../src/lib/command-builder');
     assert.strictEqual(heuristic('server info dikhane wala command').action, 'serverinfo');

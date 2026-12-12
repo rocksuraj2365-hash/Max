@@ -54,6 +54,7 @@ module.exports = {
             { name: 'Prefix', value: `\`${prefix()}\`` },
             { name: 'How to use', value: `Granted members can type commands like \`help\` or \`warn-spam @user\` without the prefix.` },
           ],
+          emojiKey: 'max_staff',
           footer: 'Configured by server managers • owner always has access',
         }),
       );

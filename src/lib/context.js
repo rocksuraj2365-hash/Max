@@ -30,6 +30,9 @@ function createContext({ client, interaction = null, message = null, command = n
     guild,
     channel,
     member,
+    // interaction.member may be a raw APIInteractionGuildMember on slash commands.
+    // memberPermissions is the normalized PermissionsBitField for both entry points.
+    memberPermissions: interaction?.memberPermissions || interaction?.member?.permissions || message?.member?.permissions || null,
     author,
     args,
     opts: interaction?.options || null,

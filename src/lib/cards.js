@@ -3,10 +3,14 @@
 const {
   ActionRowBuilder,
   ContainerBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
   MessageFlags,
+  SectionBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
   TextDisplayBuilder,
+  ThumbnailBuilder,
 } = require('discord.js');
 
 const { toneColor, isTone } = require('../config/colors');
@@ -25,9 +29,31 @@ function text(content) {
   return new TextDisplayBuilder().setContent(cut(content, MAX_CONTENT));
 }
 
+/** ▰▰▰▰▱▱▱▱▱▱ 40% — a progress bar without an image. */
+function bar(percent, size = 10) {
+  const clamped = Math.min(100, Math.max(0, Number(percent) || 0));
+  const filled = Math.round((clamped / 100) * size);
+  return `${'▰'.repeat(filled)}${'▱'.repeat(Math.max(0, size - filled))} ${Math.round(clamped)}%`;
+}
+
+/** "a\nb\nc" -> "• a\n• b\n• c" */
+function bullets(lines) {
+  return (Array.isArray(lines) ? lines : [lines])
+    .filter(Boolean)
+    .map((line) => `• ${line}`)
+    .join('\n');
+}
+
+function isImageUrl(value) {
+  return typeof value === 'string' && /^https?:\/\/\S+\.(png|jpe?g|gif|webp)(\?\S*)?$/i.test(value);
+}
+
 /**
- * The one card shape used across MAX.
- * Returns a Components V2 payload ready to send.
+ * The one card shape used across MAX (Components V2).
+ *
+ * Order: optional hero banner -> heading -> body (with optional thumbnail) ->
+ * fields -> footer -> buttons. Every string is bounded, so hostile input cannot
+ * exceed Discord's component limits.
  */
 function card({
   tone = 'info',
@@ -36,6 +62,7 @@ function card({
   fields = [],
   footer = '',
   thumbnail = null,
+  banner = null,
   actions = null,
   accent = null,
   emojiKey = null,
@@ -45,13 +72,43 @@ function card({
   const safeTone = isTone(tone) ? tone : 'info';
   const container = new ContainerBuilder().setAccentColor(accent ?? toneColor(safeTone));
 
+  const hero = banner || (isImageUrl(process.env.BANNER_GIF_URL) ? process.env.BANNER_GIF_URL : null);
+  if (hero) {
+    try {
+      container.addMediaGalleryComponents(
+        new MediaGalleryBuilder().addItems(
+          new MediaGalleryItemBuilder().setURL(hero).setDescription(cut(title, 100)),
+        ),
+      );
+    } catch {
+      /* a broken banner must never stop the card */
+    }
+  }
+
   let heading = title;
   if (toneIcon) {
     const icon = (emojiKey && icons[emojiKey]) || icons[safeTone] || '';
     if (icon) heading = `${icon} ${heading}`;
   }
-  if (heading) container.addTextDisplayComponents(text(`## ${cut(heading, 240)}`));
-  if (body) container.addTextDisplayComponents(text(body));
+
+  // Heading + body + thumbnail live together in one Section so the image sits
+  // next to the text instead of pushing it down.
+  const hasThumb = isImageUrl(thumbnail);
+  if (hasThumb) {
+    const section = new SectionBuilder();
+    if (heading) section.addTextDisplayComponents(text(`## ${cut(heading, 240)}`));
+    if (body) section.addTextDisplayComponents(text(body));
+    try {
+      section.setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnail));
+      container.addSectionComponents(section);
+    } catch {
+      if (heading) container.addTextDisplayComponents(text(`## ${cut(heading, 240)}`));
+      if (body) container.addTextDisplayComponents(text(body));
+    }
+  } else {
+    if (heading) container.addTextDisplayComponents(text(`## ${cut(heading, 240)}`));
+    if (body) container.addTextDisplayComponents(text(body));
+  }
 
   for (const field of fields) {
     if (!field || !field.value) continue;
@@ -80,8 +137,9 @@ const err = (title, body, extra = {}) => card({ tone: 'error', title, body, ...e
 const warn = (title, body, extra = {}) => card({ tone: 'warn', title, body, ...extra });
 const info = (title, body, extra = {}) => card({ tone: 'info', title, body, ...extra });
 const mod = (title, body, extra = {}) => card({ tone: 'mod', title, body, ...extra });
+const neutral = (title, body, extra = {}) => card({ tone: 'neutral', title, body, ...extra });
 
-/** Split a long list into bordered card "pages" without dropping content. */
+/** Split a long list into pages without dropping content. */
 function chunk(lines, perPage = 10) {
   const size = Math.max(1, perPage);
   const pages = [];
@@ -89,4 +147,19 @@ function chunk(lines, perPage = 10) {
   return pages.length ? pages : [[]];
 }
 
-module.exports = { card, ok, err, warn, info, mod, cut, chunk, text, MessageFlags };
+module.exports = {
+  card,
+  ok,
+  err,
+  warn,
+  info,
+  mod,
+  neutral,
+  cut,
+  chunk,
+  text,
+  bar,
+  bullets,
+  isImageUrl,
+  MessageFlags,
+};

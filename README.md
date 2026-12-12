@@ -45,6 +45,11 @@ host, MAX logs one line and uses `data/max.json` instead — every feature still
 | `BANNER_GIF_URL` | no | GIF/image shown as a hero banner at the top of every card |
 | `OWNER_IDS` | no | Comma-separated extra owner IDs. The bot owner is always included |
 | `COMMAND_DEBUG` | no | `1` logs per-command timing |
+| `CLI_WORKSPACE` | no | Private working directory for MAX's restricted Git CLI (default `./data/cli-workspace`) |
+| `CLI_DOCKER_ENABLED` | no | Set to `1` only when Docker is available; enables isolated Python/Node snippets |
+| `CLI_PYTHON_IMAGE` | no | Preloaded Python image (default `python:3.12-alpine`; no network in the container) |
+| `CLI_NODE_IMAGE` | no | Preloaded Node image (default `node:22-alpine`; no network in the container) |
+| `CLI_ALLOWED_NMAP_HOSTS` | no | Comma-separated exact hostnames/IPs MAX's owner is authorized to check (host discovery only) |
 
 ### Hosting without a terminal (FadeHost free, panels)
 
@@ -70,6 +75,32 @@ own PC once — both only talk to Discord's API, so the host does not matter.
    role hierarchy regardless of the Administrator permission.
 4. **Logging** — run `/setlog modlog #mod-log` (and optionally `joinlog`, `leavelog`,
    `messagelog`, `automodlog`).
+
+## MAX AI restricted CLI
+
+Use `!ai cli help` to see the available toolkit. It provides system diagnostics, HTTPS-only
+read-only fetches, a private Git workspace (public GitHub clone plus status/log/diff/branch),
+and optional Python/Node snippets in isolated Docker containers.
+
+Examples:
+
+```text
+!ai cli sysinfo
+!ai cli curl https://example.com
+!ai cli git clone owner/repository
+!ai cli git status repository
+!ai cli python print(1 + 2)
+!ai cli node console.log(process.version)
+!ai cli nmap authorized.example
+```
+
+Security boundaries are intentional: there is no unrestricted host shell, no arbitrary curl
+method or headers, no Git push/delete/checkout, and no Python/Node access to the bot host,
+environment variables, filesystem or network. Python/Node requires Docker with the selected
+images already pulled; containers run without network, with a read-only root filesystem,
+dropped capabilities, non-root UID, and CPU/RAM/process/time/output limits. Nmap is owner-only,
+requires an exact host in `CLI_ALLOWED_NMAP_HOSTS`, and performs host discovery only, not
+port or vulnerability scanning. Git and curl require bot owner or Manage Server.
 
 ## The 1000 commands
 

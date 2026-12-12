@@ -10,7 +10,7 @@ module.exports = {
   name: 'slowmode',
   description: 'Set the channel slowmode interval',
   category: 'moderation',
-  aliases: ['sm'],
+  aliases: ['sm', 'slow'],
   usage: '<seconds|off> [reason]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ManageChannels],

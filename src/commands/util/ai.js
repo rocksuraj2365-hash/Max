@@ -48,6 +48,12 @@ function wantsLimit(text) {
   return /^limit\b/i.test(String(text).trim());
 }
 
+/** "make me a command" / "code likho" → actually build it, don't dump code. */
+function wantsCommand(text) {
+  const t = String(text || '').toLowerCase();
+  return /(command|cmd)\b.{0,20}\b(banao|bana|bana do|create|make|likho)|^banao\b|aisa command|ek command (jo|banao)|code likh/.test(t);
+}
+
 function wantsReset(text) {
   return /^(reset|clear|bhool jao)$/i.test(String(text).trim());
 }
@@ -80,6 +86,21 @@ module.exports = {
       const capped = Math.min(1000, Math.max(5, wanted));
       db.setConfig(ctx.guildId || 'dm', 'ai.limit', capped);
       return ctx.reply(card({ tone: 'ok', emojiKey: 'max_chart', title: 'Daily limit updated', body: `${capped} answers/user/day`, footer: 'Env default: AI_DAILY_LIMIT' }));
+    }
+
+    if (wantsCommand(prompt)) {
+      const makecmd = ctx.client.commands.get('makecmd');
+      if (!makecmd) return ctx.reply(err('Builder missing', '`makecmd` command load nahi hui.'));
+      if (!ctx.guild) return ctx.reply(err('Server only', 'Custom commands sirf server me ban sakte hain.'));
+      const allowed = ctx.member?.permissions?.has?.('ManageGuild') || owners.isOwner(ctx.author.id);
+      if (!allowed) {
+        return ctx.reply(err('Permission needed', 'Command banane ke liye `Manage Server` chahiye.', {
+          fields: [{ name: 'Tumhare paas', value: 'sirf `!ai` ke sawaal, search aur diagnostics' }],
+        }));
+      }
+      // Same context, so makecmd sees the prompt as its request — it creates the command and
+      // replies with the exact "type this" line instead of printing source code.
+      return makecmd.execute(ctx);
     }
 
     if (wantsReset(prompt)) {
@@ -218,8 +239,9 @@ module.exports = {
     const payload = card({
       tone: 'info',
       emojiKey: 'max_ai',
+      size: 'large',
       title: 'MAX AI',
-      body: cut(result.text, 3200),
+      body: cut(result.text, 3000),
       fields: sources.length
         ? [{ name: 'Sources', value: sources.slice(0, 5).map((entry, index) => `[${index + 1}] ${cut(entry.title, 60)} — ${entry.url}`).join('\n') }]
         : [],
@@ -242,6 +264,7 @@ module.exports = {
 
   DEFAULT_DAILY_LIMIT,
   dailyLimit,
+  wantsCommand,
   wantsLimit,
   wantsWeb,
   wantsStatus,

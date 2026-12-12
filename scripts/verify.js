@@ -558,6 +558,18 @@ async function main() {
     assert.strictEqual(search.keyLooksValid('serper', 'x'.repeat(24)), true);
   });
 
+  check('AI cards carry the brand line, not the model name', () => {
+    const fs2 = require('node:fs');
+    const path2 = require('node:path');
+    const aiSrc = fs2.readFileSync(path2.join(ROOT, 'src', 'commands', 'util', 'ai.js'), 'utf8');
+    const replySrc = fs2.readFileSync(path2.join(ROOT, 'src', 'lib', 'ai-reply.js'), 'utf8');
+    assert.match(aiSrc, /Max AI • Developed By @notmaxxz/);
+    assert.match(replySrc, /Max AI • Developed By @notmaxxz/);
+    for (const source of [aiSrc, replySrc]) {
+      assert.ok(!/footer: `\$\{result\.model\}/.test(source), 'model name must not be in the footer');
+    }
+  });
+
   check('daily AI limit is configurable per server and by env', () => {
     const command = commands.get('ai');
     assert.strictEqual(command.wantsLimit('limit 200'), true);

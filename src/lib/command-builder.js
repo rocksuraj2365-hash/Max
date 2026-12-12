@@ -15,13 +15,17 @@ const { card, ok, err, warn, cut } = require('./cards');
 /** Deterministic planner, used when the model is unavailable or returns junk. */
 function heuristic(request) {
   const text = String(request).toLowerCase();
+  // "rules bheje, kisi ko ping na kare" is a message command, not a latency command.
+  if (/\b(rules?|announce\w*|message|bheje\w*|bhej\w*|post)\b/.test(text) && !/latency/.test(text)) {
+    return { action: 'say', template: request };
+  }
   if (/server\s*(info|stats)|server ki jankari/.test(text)) return { action: 'serverinfo' };
   if (/user\s*info|whois|user\s*id|id dekho|profile/.test(text)) return { action: 'userinfo' };
   if (/avatar|pfp|profile pic/.test(text)) return { action: 'avatar' };
   if (/search|web|google|khoj/.test(text)) return { action: 'search', template: request };
   if (/poll|vote|haan nahi/.test(text)) return { action: 'poll' };
-  if (/ping|latency/.test(text)) return { action: 'ping' };
-  if (/ai|answer|jawab|question/.test(text)) return { action: 'ai', template: request };
+  if (/\bping\b|latency/.test(text)) return { action: 'ping' };
+  if (/\bai\b|answer|jawab|question/.test(text)) return { action: 'ai', template: request };
   if (/say|announce|message|bolo|likho|bheje/.test(text)) return { action: 'say', template: request };
   return null;
 }
@@ -36,6 +40,38 @@ const SYSTEM = [
   'name: lowercase a-z0-9_- max 20. template: the message/query/reason the command uses (4-500 chars).',
   'Long, detailed requests are normal: extract the essential behaviour into name/action/template/description.',
 ].join('\n');
+
+/**
+ * Step 1 of every build: PERMISSION CHECK, before the model thinks about anything.
+ * Returns which actions this requester may turn into a command and which are off-limits.
+ */
+function permissionReport(maker) {
+  const allowed = [];
+  const denied = [];
+  for (const key of Object.keys(custom.ACTIONS)) {
+    const missing = custom.missingPermissions(key, maker);
+    if (missing.length) denied.push({ key, missing });
+    else allowed.push(key);
+  }
+  return { allowed, denied };
+}
+
+/** Planner prompt that only knows the actions the requester is allowed to use. */
+function systemFor(report) {
+  return [
+    'You turn a moderator request into ONE custom Discord command.',
+    `Permission check already done. Actions you MAY use: ${report.allowed.map((key) => `${key} (${custom.ACTIONS[key].label})`).join(', ')}.`,
+    report.denied.length
+      ? `NOT allowed for this requester (never pick these): ${report.denied.map((entry) => `${entry.key} (needs ${entry.missing.join('+')})`).join(', ')}.`
+      : 'The requester is the owner: every action is allowed.',
+    'Think about what the user really wants, then pick the single best allowed action.',
+    'Reply with ONLY JSON: {"name":"slug","action":"...","template":"...","description":"...","why":"one short line"}',
+    'If a detail is missing (role, channel, number, target text), reply {"ask":["question"]} instead.',
+    'If it cannot be done with the allowed actions, reply {"refuse":true,"reason":"..."}.',
+    'name: lowercase a-z0-9_- max 20. template: the message/query/reason the command uses (4-500 chars).',
+    'Long, detailed requests are normal: extract the essential behaviour into name/action/template/description.',
+  ].join('\n');
+}
 
 /** "when someone renames a role, give a prize" is an automation, not a command. */
 function isRewardAutomation(request) {
@@ -62,10 +98,10 @@ function safeName(plan, wantedName, request) {
 }
 
 /** Ask the model to plan the command; returns { plan } | { ask } | { refuse } | null. */
-async function plan(request, wantedName) {
+async function plan(request, wantedName, report = null) {
   if (!aiLib.configured()) return null;
   const result = await aiLib.ask({
-    system: SYSTEM,
+    system: report ? systemFor(report) : SYSTEM,
     prompt: `${request}${wantedName ? ` (name: ${wantedName})` : ''}`,
     temperature: 0.2,
     maxTokens: 400,
@@ -123,7 +159,16 @@ async function build(ctx, { request: requestIn = null, name: nameIn = null } = {
   const blocked = custom.blockedReason(request);
   if (blocked) return err('Refused — destructive', blocked, { fields: [{ name: 'Allowed', value: Object.keys(custom.ACTIONS).join(', ') }] });
 
-  let planned = await plan(request, wantedName);
+  // 1) PERMISSION first — what may this person build at all?
+  const report = permissionReport(maker);
+  if (!report.allowed.length) {
+    return err('Permission nahi hai', 'Tumhare permissions se koi bhi custom command nahi ban sakta.', {
+      fields: [{ name: 'Chahiye (koi ek)', value: report.denied.map((entry) => `${entry.key}: ${entry.missing.join('+')}`).join('\n').slice(0, 900) }],
+    });
+  }
+
+  // 2) THINK — the planner only sees the actions that passed the check.
+  let planned = await plan(request, wantedName, report);
   let source = planned ? 'ai' : 'heuristic';
 
   if (planned?.refuse) return err('Refused by the planner', cut(planned.reason || 'Not a safe custom command.', 300));
@@ -153,6 +198,14 @@ async function build(ctx, { request: requestIn = null, name: nameIn = null } = {
     source = 'heuristic';
   }
 
+  // 3) BUILD — re-check the final pick (the model is never trusted with permissions).
+  const denial = report.denied.find((entry) => entry.key === planned.action);
+  if (denial) {
+    return err('Permission nahi hai', `\`${planned.action}\` command ke liye ${denial.missing.join(', ')} chahiye.`, {
+      fields: [{ name: 'Tum bana sakte ho', value: report.allowed.join(', ').slice(0, 900) }],
+    });
+  }
+
   const checked = custom.validate({
     guildId: ctx.guild.id,
     name: safeName(planned, wantedName, request),
@@ -173,6 +226,7 @@ async function build(ctx, { request: requestIn = null, name: nameIn = null } = {
       { name: 'Karta hai', value: `${entry.action} — ${custom.ACTIONS[entry.action].label}` },
       { name: 'Template', value: cut(entry.template, 250) },
       { name: 'Planned by', value: source === 'ai' ? 'AI' : 'rules' },
+      { name: 'Checks', value: 'Permission ✓ → Plan ✓ → Validate ✓' },
     ],
     footer: `${ctx.author.tag} • destructive actions blocked by design`,
   });
@@ -211,6 +265,8 @@ async function deleteCommand(ctx, name) {
 
 module.exports = {
   heuristic,
+  permissionReport,
+  systemFor,
   parsePlan,
   isRewardAutomation,
   plan,

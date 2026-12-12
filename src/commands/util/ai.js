@@ -51,6 +51,7 @@ module.exports = {
       ],
     },
     { type: 'string', name: 'prompt', description: 'Your question', required: false, maxLength: 2000 },
+    { type: 'boolean', name: 'web', description: 'Search the web first and cite sources', required: false },
   ],
 
   async execute(ctx) {
@@ -117,9 +118,31 @@ module.exports = {
       return ctx.reply(warn('Daily limit reached', `You have used ${DAILY_LIMIT} AI answers today. Try again tomorrow.`));
     }
 
-    await ctx.defer(false);
+    const wantWeb = ctx.bool(2, false);
+    let sources = [];
+    let grounded = prompt;
+
+    if (wantWeb) {
+      const searchLib = require('../../lib/search');
+      await ctx.defer(false);
+      const found = await searchLib.search(prompt, { limit: 5 });
+      if (!found.ok) {
+        return ctx.reply(warn('Web search off', searchLib.explain(found), {
+          fields: [{ name: 'Setup', value: '`BRAVE_API_KEY` (free 2k/month), `TAVILY_API_KEY`, or your own `SEARX_URL`' }],
+        }));
+      }
+      sources = found.results;
+      grounded = [
+        `Question: ${prompt}`,
+        'Use these search results. Cite them as [1], [2]… Keep the answer short.',
+        searchLib.asContext(found),
+      ].join('\n\n');
+    } else {
+      await ctx.defer(false);
+    }
+
     const key = `${ctx.guildId}:${ctx.author.id}`;
-    const result = await aiLib.ask({ prompt, history: history.get(key) || [] });
+    const result = await aiLib.ask({ prompt: grounded, history: wantWeb ? [] : history.get(key) || [] });
 
     if (!result.ok) {
       return ctx.reply(
@@ -138,9 +161,12 @@ module.exports = {
       card({
         tone: 'info',
         title: 'MAX AI',
-        body: cut(result.text, 3400),
+        body: cut(result.text, 3200),
         emojiKey: 'max_ai',
-        footer: `${result.model} • ${count}/${DAILY_LIMIT} today • asked by ${ctx.author.tag}`,
+        fields: sources.length
+          ? [{ name: 'Sources', value: sources.slice(0, 5).map((entry, index) => `[${index + 1}] ${cut(entry.title, 60)} — ${entry.url}`).join('\n') }]
+          : [],
+        footer: `${result.model} • ${count}/${DAILY_LIMIT} today${sources.length ? ' • web grounded' : ''} • asked by ${ctx.author.tag}`,
       }),
     );
   },

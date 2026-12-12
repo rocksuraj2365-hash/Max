@@ -11,6 +11,7 @@ const actions = require('../../lib/actions');
 const pyterm = require('../../lib/pyterm');
 const repoWriter = require('../../lib/repo-writer');
 const tools = require('../../lib/tools');
+const cliSandbox = require('../../lib/cli-sandbox');
 const owners = require('../../lib/owners');
 
 const DEFAULT_DAILY_LIMIT = 40;
@@ -57,6 +58,7 @@ function quickIntent(text) {
   const t = String(text || '').toLowerCase();
   if (/github|repo/.test(t) && /(file|code|script).*(banao|bana|create|likho|push|likh)|(banao|likho|push).*(file|code|script)/.test(t)) return { intent: 'repo' };
   if (/^(calc|hash|b64|json|uuid|rand|stats)\b/.test(t) || /\bterminal\b|run command/.test(t)) return { intent: 'terminal' };
+  if (/^(cli|nmap|curl|git|python|node|sysinfo)\b/.test(t) || /\b(cli toolkit|run python|run node|git status|nmap scan)\b/.test(t)) return { intent: 'cli' };
   if (/channel|role|slowmode|nickname/.test(t) && ACTION_VERBS.test(t)) return { intent: 'act' };
   if (/(bhej|bhejo|send|post)\b/.test(t) && /channel|me\b/.test(t)) return { intent: 'act' };
   if (/^list\b|kitni command|commands? (list|dikhao)|custom commands? dikhao/.test(t)) return { intent: 'list' };
@@ -67,9 +69,9 @@ function quickIntent(text) {
 
 const CLASSIFIER = [
   'Classify a Discord message for a moderation bot.',
-  'Reply with ONLY JSON: {"intent":"chat|search|build|list|delete|act|terminal|repo","name":"optional-command-name"}',
+  'Reply with ONLY JSON: {"intent":"chat|search|build|list|delete|act|terminal|cli|repo","name":"optional-command-name"}',
   'search = needs fresh/live web info (news, prices, latest versions, anything that may have changed).',
-  'terminal = wants a quick calc/hash/base64/json/uuid/random/text-stats result. repo = wants a file written to the GitHub repo.',
+  'terminal = wants a quick calc/hash/base64/json/uuid/random/text-stats result. cli = wants the restricted CLI toolkit (git/curl/python/node/nmap/sysinfo). repo = wants a file written to the GitHub repo.',
   'build = the user wants a new custom command created (e.g. "make a command that posts rules").',
   'act = the user wants a real Discord action now (create/delete a channel, create/rename a role, slowmode, nickname, send a message).',
   'list = wants to see existing custom commands. delete = wants one removed. chat = everything else.',
@@ -129,6 +131,14 @@ const TOOLS = [
     use: ['`!ai calc 2+2*10`', '`!ai hash hello`', '`!ai uuid`'],
   },
   {
+    key: 'cli',
+    title: 'Restricted CLI toolkit',
+    count: cliSandbox.COMMANDS.length,
+    list: cliSandbox.COMMANDS.join(', '),
+    who: 'sysinfo public; curl/git managers; nmap/python/node bot owner only',
+    use: ['`!ai cli help`', '`!ai cli git status`', '`!ai cli curl https://example.com`', '`!ai cli python print(1+1)`', '`!ai cli nmap your-allowlisted-host.example`'],
+  },
+  {
     key: 'repo',
     title: 'GitHub file write',
     count: 1,
@@ -145,7 +155,7 @@ const CAPABILITIES = [
   ...TOOLS.map((tool) => `- ${tool.title} (${tool.count}): ${tool.list}. Kaun: ${tool.who}. Example: ${tool.use.join(' | ')}`),
   'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
-  'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
+  'Unrestricted host shell is disabled. The restricted CLI uses allowlisted commands, a workspace-only Git area, HTTPS-safe fetches, allowlisted Nmap host discovery, and Docker-isolated Python/Node execution.',
   '"main text AI hu" kabhi mat bolo.',
 ].join('\n');
 
@@ -169,7 +179,7 @@ async function classify(text) {
     if (match) {
       try {
         const parsed = JSON.parse(match[0]);
-        if (['chat', 'search', 'build', 'list', 'delete', 'act', 'terminal', 'repo'].includes(parsed.intent)) return parsed;
+        if (['chat', 'search', 'build', 'list', 'delete', 'act', 'terminal', 'cli', 'repo'].includes(parsed.intent)) return parsed;
       } catch {
         /* fall through */
       }
@@ -285,7 +295,7 @@ module.exports = {
           name: `${tool.title} (${tool.count})`,
           value: cut(`${tool.list}\n${tool.use[0]}`, 300),
         })),
-        footer: 'Max AI • Developed By @notmaxxz • real shell/nmap deliberately nahi',
+        footer: 'MAX AI • Restricted CLI • no unrestricted host shell',
       }));
     }
 
@@ -303,6 +313,18 @@ module.exports = {
           out.ok
             ? card({ tone: 'ok', emojiKey: 'max_dev', title: 'Sandbox', body: `\`\`\`\n${out.output}\n\`\`\``, footer: `${out.via} • allowlist: ${pyterm.COMMANDS.join(', ')}` })
             : card({ tone: 'warn', emojiKey: 'max_dev', title: 'Sandbox refused', body: out.message || out.output || out.reason, footer: `Allowed: ${pyterm.COMMANDS.join(', ')}` }),
+        );
+      }
+
+      if (intent.intent === 'cli') {
+        const cliInput = prompt.replace(/^cli\s*/i, '').replace(/^run\s+(python|node)\b/i, '$1').trim() || prompt;
+        const isOwner = owners.isOwner(ctx.author.id);
+        const isManager = Boolean(ctx.member?.permissions?.has?.('ManageGuild'));
+        const out = await cliSandbox.run(cliInput, { isOwner, isManager });
+        return ctx.reply(
+          out.ok
+            ? card({ tone: 'ok', emojiKey: 'max_dev', title: 'MAX CLI', body: out.output`, footer: 'Restricted CLI • no unrestricted host shell' })
+            : card({ tone: 'warn', emojiKey: 'max_dev', title: 'CLI refused', body: out.message || 'Command failed.', footer: 'Use !ai cli help for allowed commands' }),
         );
       }
 

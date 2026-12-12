@@ -103,11 +103,29 @@ async function main() {
     assert.strictEqual(stats.curated + stats.generated, 1000);
   });
 
-  check('slash budget respects the Discord limit of 100', () => {
+  check('only curated commands are slash-enabled (no preset sub-commands)', () => {
     const slash = [...commands.values()].filter((command) => command.slashEnabled !== false);
-    assert.strictEqual(slash.length, 100, `slash-enabled: ${slash.length}`);
-    assert.ok(slash.length <= 100);
-    assert.strictEqual(stats.prefixOnly, 900);
+    assert.ok(slash.length <= 100, `slash-enabled: ${slash.length}`);
+    assert.strictEqual(slash.length, stats.curatedSlash, `slash-enabled: ${slash.length}, curated: ${stats.curatedSlash}`);
+    assert.strictEqual(stats.slash, stats.curatedSlash);
+    assert.strictEqual(stats.prefixOnly, 1000 - stats.curatedSlash);
+    const presets = slash.filter((command) => command.generated === true || command.name.includes('-'));
+    assert.deepStrictEqual(presets.map((c) => c.name).slice(0, 5), [], 'generated presets must not be slash commands');
+    for (const name of ['ban', 'kick', 'timeout', 'warn']) {
+      assert.ok(slash.some((command) => command.name === name), `/${name} must stay a slash command`);
+    }
+  });
+
+  check('slash moderation commands expose user, reason and dm options', () => {
+    for (const name of ['ban', 'kick', 'timeout', 'warn']) {
+      const json = require('../src/lib/slash').buildSlashData(commands.get(name)).toJSON();
+      const names = json.options.map((option) => option.name);
+      assert.ok(names.includes('user'), `/${name} needs a user option`);
+      assert.ok(names.includes('reason'), `/${name} needs a reason option`);
+      assert.ok(names.includes('dm'), `/${name} needs a dm option`);
+    }
+    const ban = require('../src/lib/slash').buildSlashData(commands.get('ban')).toJSON();
+    assert.ok(ban.options.some((option) => option.name === 'delete_days'), '/ban needs delete_days');
   });
 
   check('every command has at least one alias, and aliases are plentiful', () => {
@@ -882,7 +900,8 @@ async function main() {
       ['reason', { value: 'because' }],
     ]);
     const args = interactionEvent.positionalArgs(banCommand, { options: { get: (name) => options.get(name) || null } });
-    assert.deepStrictEqual(args, [{ id: 'x' }, 'because', null]);
+    // /ban now has four options: user, reason, dm, delete_days.
+    assert.deepStrictEqual(args, [{ id: 'x' }, 'because', null, null]);
   });
 
   check('prefix parsing handles mentions and quotes', () => {

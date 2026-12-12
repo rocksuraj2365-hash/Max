@@ -1,5 +1,5 @@
 {
-  "count": 53,
+  "count": 153,
   "emojis": {
     "max_mod": {
       "file": "31750moderatorroleicon-4.png",
@@ -265,6 +265,506 @@
       "file": "2708-verified.png",
       "animated": false,
       "bytes": 8928
+    },
+    "max_husshusshuss": {
+      "file": "104434-husshusshuss.gif",
+      "animated": true,
+      "bytes": 77512
+    },
+    "max_lobatwerk": {
+      "file": "11193-lobatwerk.gif",
+      "animated": true,
+      "bytes": 14459
+    },
+    "max_like": {
+      "file": "121343-like.gif",
+      "animated": true,
+      "bytes": 118481
+    },
+    "max_miyuworktired": {
+      "file": "124184-miyuworktired.gif",
+      "animated": true,
+      "bytes": 137193
+    },
+    "max_miyulightstick": {
+      "file": "132194-miyulightstick.gif",
+      "animated": true,
+      "bytes": 69075
+    },
+    "max_christmastreesneeze": {
+      "file": "142280-christmastreesneeze.gif",
+      "animated": true,
+      "bytes": 239148
+    },
+    "max_christmasgiftforreindeer": {
+      "file": "144838-christmasgiftforreindeer.gif",
+      "animated": true,
+      "bytes": 187803
+    },
+    "max_miyuthumbsup": {
+      "file": "154797-miyuthumbsup.gif",
+      "animated": true,
+      "bytes": 73636
+    },
+    "max_noita": {
+      "file": "154875-noita.gif",
+      "animated": true,
+      "bytes": 85653
+    },
+    "max_qqqqq": {
+      "file": "164569-qqqqq.gif",
+      "animated": true,
+      "bytes": 31190
+    },
+    "max_sus": {
+      "file": "164911-sus.gif",
+      "animated": true,
+      "bytes": 181057
+    },
+    "max_masha_with_gun": {
+      "file": "180526-masha-with-gun.gif",
+      "animated": true,
+      "bytes": 215284
+    },
+    "max_miyuhitcoin": {
+      "file": "187068-miyuhitcoin.gif",
+      "animated": true,
+      "bytes": 51477
+    },
+    "max_thumbsup": {
+      "file": "192263-thumbsup.gif",
+      "animated": true,
+      "bytes": 185367
+    },
+    "max_miyubonk": {
+      "file": "193517-miyubonk.gif",
+      "animated": true,
+      "bytes": 34682
+    },
+    "max_miyugreeting": {
+      "file": "193598-miyugreeting.gif",
+      "animated": true,
+      "bytes": 142171
+    },
+    "max_miyucelebration": {
+      "file": "198563-miyucelebration.gif",
+      "animated": true,
+      "bytes": 111687
+    },
+    "max_whatdidtheydotous": {
+      "file": "198689-whatdidtheydotous.gif",
+      "animated": true,
+      "bytes": 68293
+    },
+    "max_threehearts": {
+      "file": "199604-threehearts.gif",
+      "animated": true,
+      "bytes": 18877
+    },
+    "max_devilgirl": {
+      "file": "199898-devilgirl.gif",
+      "animated": true,
+      "bytes": 27820
+    },
+    "max_pengu_present": {
+      "file": "207097-pengu-present.gif",
+      "animated": true,
+      "bytes": 113710
+    },
+    "max_memes": {
+      "file": "224022-memes.gif",
+      "animated": true,
+      "bytes": 98060
+    },
+    "max_miyuattention": {
+      "file": "226317-miyuattention.gif",
+      "animated": true,
+      "bytes": 38264
+    },
+    "max_silver": {
+      "file": "230796-silver.gif",
+      "animated": true,
+      "bytes": 221944
+    },
+    "max_giftfromsantaclaus": {
+      "file": "233190-giftfromsantaclaus.gif",
+      "animated": true,
+      "bytes": 238713
+    },
+    "max_vortex": {
+      "file": "234410-vortex.gif",
+      "animated": true,
+      "bytes": 13751
+    },
+    "max_miyuyay": {
+      "file": "234563-miyuyay.gif",
+      "animated": true,
+      "bytes": 55708
+    },
+    "max_no": {
+      "file": "23965-no.gif",
+      "animated": true,
+      "bytes": 26838
+    },
+    "max_puff1": {
+      "file": "256001-puff1.gif",
+      "animated": true,
+      "bytes": 141072
+    },
+    "max_puff2": {
+      "file": "258403-puff2.gif",
+      "animated": true,
+      "bytes": 108574
+    },
+    "max_goodnightcountingsheep": {
+      "file": "259268-goodnightcountingsheep.gif",
+      "animated": true,
+      "bytes": 172071
+    },
+    "max_miyulaugh": {
+      "file": "264699-miyulaugh.gif",
+      "animated": true,
+      "bytes": 65655
+    },
+    "max_christmasstar": {
+      "file": "271506-christmasstar.gif",
+      "animated": true,
+      "bytes": 240982
+    },
+    "max_plateksniegu": {
+      "file": "273489-plateksniegu.gif",
+      "animated": true,
+      "bytes": 227228
+    },
+    "max_heartpuffpurple": {
+      "file": "27998-heartpuffpurple.gif",
+      "animated": true,
+      "bytes": 39195
+    },
+    "max_miyuthisisfine": {
+      "file": "283629-miyuthisisfine.gif",
+      "animated": true,
+      "bytes": 115593
+    },
+    "max_puff3": {
+      "file": "291511-puff3.gif",
+      "animated": true,
+      "bytes": 120711
+    },
+    "max_jerma_wave": {
+      "file": "296611-jerma-wave.gif",
+      "animated": true,
+      "bytes": 203815
+    },
+    "max_miyutypeangry": {
+      "file": "312377-miyutypeangry.gif",
+      "animated": true,
+      "bytes": 23521
+    },
+    "max_miyuthinkconfident": {
+      "file": "321516-miyuthinkconfident.gif",
+      "animated": true,
+      "bytes": 72038
+    },
+    "max_bluebunny": {
+      "file": "324180-bluebunny.gif",
+      "animated": true,
+      "bytes": 47160
+    },
+    "max_miyusunglassesremove": {
+      "file": "326626-miyusunglassesremove.gif",
+      "animated": true,
+      "bytes": 120502
+    },
+    "max_miyublep1": {
+      "file": "328779-miyublep1.gif",
+      "animated": true,
+      "bytes": 44767
+    },
+    "max_goodnightwave": {
+      "file": "336980-goodnightwave.gif",
+      "animated": true,
+      "bytes": 206864
+    },
+    "max_miyuangry": {
+      "file": "341334-miyuangry.gif",
+      "animated": true,
+      "bytes": 143943
+    },
+    "max_george": {
+      "file": "346916-george.gif",
+      "animated": true,
+      "bytes": 120626
+    },
+    "max_purplemoonface": {
+      "file": "349648-purplemoonface.gif",
+      "animated": true,
+      "bytes": 51862
+    },
+    "max_uni": {
+      "file": "349917-uni.gif",
+      "animated": true,
+      "bytes": 142653
+    },
+    "max_s": {
+      "file": "350866-s.gif",
+      "animated": true,
+      "bytes": 31190
+    },
+    "max_christmashotcocoa": {
+      "file": "352443-christmashotcocoa.gif",
+      "animated": true,
+      "bytes": 239181
+    },
+    "max_biteme": {
+      "file": "355388-biteme.gif",
+      "animated": true,
+      "bytes": 28292
+    },
+    "max_christmasjinglebell": {
+      "file": "360497-christmasjinglebell.gif",
+      "animated": true,
+      "bytes": 235240
+    },
+    "max_woah_woah_woah_shrek": {
+      "file": "362935-woah-woah-woah-shrek.gif",
+      "animated": true,
+      "bytes": 220380
+    },
+    "max_miyucheer": {
+      "file": "367419-miyucheer.gif",
+      "animated": true,
+      "bytes": 75311
+    },
+    "max_christmasgiftwrap": {
+      "file": "371362-christmasgiftwrap.gif",
+      "animated": true,
+      "bytes": 161767
+    },
+    "max_green": {
+      "file": "376731-green.gif",
+      "animated": true,
+      "bytes": 9022
+    },
+    "max_goodmorningeventually": {
+      "file": "380529-goodmorningeventually.gif",
+      "animated": true,
+      "bytes": 244505
+    },
+    "max_memesyes": {
+      "file": "384142-memesyes.gif",
+      "animated": true,
+      "bytes": 33130
+    },
+    "max_devilgirl_2": {
+      "file": "390046-devilgirl.gif",
+      "animated": true,
+      "bytes": 30251
+    },
+    "max_angryferro": {
+      "file": "391536-angryferro.gif",
+      "animated": true,
+      "bytes": 36920
+    },
+    "max_devilgirlblue": {
+      "file": "409690-devilgirlblue.gif",
+      "animated": true,
+      "bytes": 31966
+    },
+    "max_hood_rats": {
+      "file": "416276-hood-rats.gif",
+      "animated": true,
+      "bytes": 62639
+    },
+    "max_wieniec": {
+      "file": "436848-wieniec.gif",
+      "animated": true,
+      "bytes": 14267
+    },
+    "max_yes": {
+      "file": "445420-yes.gif",
+      "animated": true,
+      "bytes": 174484
+    },
+    "max_christmascookiesforreindeer": {
+      "file": "457289-christmascookiesforreindeer.gif",
+      "animated": true,
+      "bytes": 201988
+    },
+    "max_miyuhitheart": {
+      "file": "464655-miyuhitheart.gif",
+      "animated": true,
+      "bytes": 46468
+    },
+    "max_miyuscared": {
+      "file": "472230-miyuscared.gif",
+      "animated": true,
+      "bytes": 10253
+    },
+    "max_bmo": {
+      "file": "48198-bmo.gif",
+      "animated": true,
+      "bytes": 46033
+    },
+    "max_goodmorningflower": {
+      "file": "490381-goodmorningflower.gif",
+      "animated": true,
+      "bytes": 216915
+    },
+    "max_miyuarrive": {
+      "file": "511007-miyuarrive.gif",
+      "animated": true,
+      "bytes": 96958
+    },
+    "max_soviet_thugs": {
+      "file": "512594-soviet-thugs.gif",
+      "animated": true,
+      "bytes": 196011
+    },
+    "max_gibbytwerk": {
+      "file": "532738-gibbytwerk.gif",
+      "animated": true,
+      "bytes": 22409
+    },
+    "max_puff67": {
+      "file": "535356-puff67.gif",
+      "animated": true,
+      "bytes": 141227
+    },
+    "max_heartpuffblue": {
+      "file": "538303-heartpuffblue.gif",
+      "animated": true,
+      "bytes": 31774
+    },
+    "max_eyes": {
+      "file": "541534-eyes.gif",
+      "animated": true,
+      "bytes": 28234
+    },
+    "max_goodmorninginbed": {
+      "file": "553750-goodmorninginbed.gif",
+      "animated": true,
+      "bytes": 183124
+    },
+    "max_devilgirl_3": {
+      "file": "553922-devilgirl.gif",
+      "animated": true,
+      "bytes": 55835
+    },
+    "max_miyudum": {
+      "file": "561601-miyudum.gif",
+      "animated": true,
+      "bytes": 58172
+    },
+    "max_christmasstockingstuffer": {
+      "file": "563699-christmasstockingstuffer.gif",
+      "animated": true,
+      "bytes": 212550
+    },
+    "max_kaiwinkk": {
+      "file": "570294-kaiwinkk.gif",
+      "animated": true,
+      "bytes": 138656
+    },
+    "max_devilgirlpurple": {
+      "file": "573181-devilgirlpurple.gif",
+      "animated": true,
+      "bytes": 31380
+    },
+    "max_miyuboop": {
+      "file": "573945-miyuboop.gif",
+      "animated": true,
+      "bytes": 158941
+    },
+    "max_miyuheadnod": {
+      "file": "590488-miyuheadnod.gif",
+      "animated": true,
+      "bytes": 52682
+    },
+    "max_pixel2": {
+      "file": "606845-pixel2.gif",
+      "animated": true,
+      "bytes": 8854
+    },
+    "max_miyuluv": {
+      "file": "626580-miyuluv.gif",
+      "animated": true,
+      "bytes": 150442
+    },
+    "max_mincraftstev": {
+      "file": "627081-mincraftstev.gif",
+      "animated": true,
+      "bytes": 5790
+    },
+    "max_plateksniegu2": {
+      "file": "627946-plateksniegu2.gif",
+      "animated": true,
+      "bytes": 221836
+    },
+    "max_what_the_bean": {
+      "file": "63059-what-the-bean.gif",
+      "animated": true,
+      "bytes": 172640
+    },
+    "max_devilgirlred": {
+      "file": "648029-devilgirlred.gif",
+      "animated": true,
+      "bytes": 29437
+    },
+    "max_goodnightnitelite": {
+      "file": "658296-goodnightnitelite.gif",
+      "animated": true,
+      "bytes": 236555
+    },
+    "max_3d_xmas_gift_spin": {
+      "file": "671870-3d-xmas-gift-spin.gif",
+      "animated": true,
+      "bytes": 83229
+    },
+    "max_miyutakemymoney": {
+      "file": "700515-miyutakemymoney.gif",
+      "animated": true,
+      "bytes": 82020
+    },
+    "max_miyubehave": {
+      "file": "714048-miyubehave.gif",
+      "animated": true,
+      "bytes": 110573
+    },
+    "max_ee": {
+      "file": "714545-ee.gif",
+      "animated": true,
+      "bytes": 125400
+    },
+    "max_miyuspray": {
+      "file": "723967-miyuspray.gif",
+      "animated": true,
+      "bytes": 103006
+    },
+    "max_mmm": {
+      "file": "726175-mmm.gif",
+      "animated": true,
+      "bytes": 170798
+    },
+    "max_grr": {
+      "file": "735713-grr.gif",
+      "animated": true,
+      "bytes": 46951
+    },
+    "max_miyucheeksqueeze": {
+      "file": "738089-miyucheeksqueeze.gif",
+      "animated": true,
+      "bytes": 63975
+    },
+    "max_miyushy": {
+      "file": "742314-miyushy.gif",
+      "animated": true,
+      "bytes": 70593
+    },
+    "max_kissgoodnight": {
+      "file": "752691-kissgoodnight.gif",
+      "animated": true,
+      "bytes": 217701
     }
   }
 }

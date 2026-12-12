@@ -27,6 +27,8 @@ function loadCommands(dir) {
     // eslint-disable-next-line global-require, import/no-dynamic-require
     const command = require(file);
     const label = path.relative(process.cwd(), file);
+    // A file marked `__removed` is a tombstone for a command that was merged elsewhere.
+    if (command && command.__removed) continue;
     if (!command || typeof command !== 'object') {
       problems.push(`${label}: does not export a command object`);
       continue;

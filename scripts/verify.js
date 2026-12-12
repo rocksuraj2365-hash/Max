@@ -778,6 +778,43 @@ async function main() {
     else process.env.AI_DAILY_LIMIT = saved;
   });
 
+  check('live channel AI receives real Discord function tools', () => {
+    const fs2 = require('node:fs');
+    const path2 = require('node:path');
+    const replySrc = fs2.readFileSync(path2.join(ROOT, 'src', 'lib', 'ai-reply.js'), 'utf8');
+    const command = commands.get('ai');
+    assert.match(replySrc, /tools: commandTools\.AI_FUNCTION_TOOLS/);
+    assert.match(replySrc, /executeTool: \(name, args\) => commandTools\.runAiTool\(name, args, toolCtx\)/);
+    assert.ok(command.AI_FUNCTION_TOOLS.some((tool) => tool.function?.name === 'discord_action'));
+    assert.ok(command.AI_FUNCTION_TOOLS.some((tool) => tool.function?.name === 'search_web'));
+  });
+
+  await checkAsync('Discord action tool really creates a channel with permission checks', async () => {
+    const command = commands.get('ai');
+    let created = null;
+    const channel = { id: 'new-channel-id', toString: () => '<#new-channel-id>' };
+    const guild = {
+      id: 'g-tool',
+      members: { me: { permissions: { has: () => true } } },
+      channels: { create: async (options) => { created = options; return channel; } },
+    };
+    const result = await command.runAiTool('discord_action', {
+      action: 'channel_create',
+      name: 'tool-test',
+      type: 'text',
+    }, {
+      guild,
+      channel: { id: 'c1' },
+      member: { permissions: { has: () => true } },
+      memberPermissions: { has: () => true },
+      author: { id: 'tool-user', tag: 'ToolUser' },
+      channelArg: async () => null,
+    });
+    assert.strictEqual(result.ok, true, result.error);
+    assert.strictEqual(created.name, 'tool-test');
+    assert.strictEqual(created.type, 0);
+  });
+
   check('AI reply threads persist and expire', () => {
     const threads = require('../src/lib/ai-threads');
     const id = '111111111111111111';

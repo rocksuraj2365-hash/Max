@@ -789,6 +789,41 @@ async function main() {
     assert.ok(command.AI_FUNCTION_TOOLS.some((tool) => tool.function?.name === 'search_web'));
   });
 
+  await checkAsync('plain channel messages pass tools into the live AI reply path', async () => {
+    const ai = require('../src/lib/ai');
+    const aiReply = require('../src/lib/ai-reply');
+    const db = require('../src/lib/db');
+    const savedAsk = ai.ask;
+    const savedKey = process.env.AI_API_KEY;
+    let captured = null;
+    process.env.AI_API_KEY = 'test-channel-tools';
+    db.setConfig('g-channel-tools', 'ai.channelChat.c-channel-tools', true);
+    ai.ask = async (options) => {
+      captured = options;
+      return { ok: true, text: 'I can use the channel tools.', model: 'mock', toolsUsed: 0 };
+    };
+    try {
+      const message = {
+        guild: { id: 'g-channel-tools' },
+        channel: { id: 'c-channel-tools', name: 'mod' },
+        member: { permissions: { has: () => true } },
+        author: { id: 'u-channel-tools', username: 'Tester', tag: 'Tester' },
+        content: 'Create a channel test',
+        reply: async () => ({ id: 'm-channel-tools' }),
+      };
+      const client = { commands: new Map(), aliases: new Map() };
+      const handled = await aiReply.handle(client, message);
+      assert.strictEqual(handled, true);
+      assert.ok(Array.isArray(captured?.tools) && captured.tools.length > 0);
+      assert.strictEqual(typeof captured.executeTool, 'function');
+      assert.ok(captured.tools.some((tool) => tool.function?.name === 'discord_action'));
+    } finally {
+      ai.ask = savedAsk;
+      if (savedKey === undefined) delete process.env.AI_API_KEY;
+      else process.env.AI_API_KEY = savedKey;
+    }
+  });
+
   await checkAsync('Discord action tool really creates a channel with permission checks', async () => {
     const command = commands.get('ai');
     let created = null;

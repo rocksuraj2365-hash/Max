@@ -37,6 +37,8 @@ host, MAX logs one line and uses `data/max.json` instead — every feature still
 | `DATABASE_PATH` | no | SQLite path (default `./data/max.sqlite`) |
 | `EMOJI_<KEY>` | no | Emoji ID **or** a full tag `<a:name:id>`; Unicode fallback when empty |
 | `EMOJI_<KEY>_ANIMATED` | no | `1`/`0` to force animated/static (animated is the default for `ok`, `error`, `ban`, `kick`, `timeout`, `shield`, `spark`, `loading`) |
+| `BANNER_GIF_URL` | no | GIF/image shown as a hero banner at the top of every card |
+| `OWNER_IDS` | no | Comma-separated extra owner IDs. The bot owner is always included |
 | `COMMAND_DEBUG` | no | `1` logs per-command timing |
 
 ### Required bot setup
@@ -91,6 +93,35 @@ duplicated, and there is exactly one implementation of each destructive action.
 
 Prefix equivalents work everywhere (`!ban @user spam`), with quoted reasons supported.
 
+## Owner, no-prefix, and the deploy doctor
+
+**Owner.** `1329092621083086874` is the default owner (add more with `OWNER_IDS`). Owners bypass
+*user* permission checks, so every command is usable without granting a role — Discord's own bot
+permissions are still enforced, because the bot cannot do what it cannot do.
+
+**No-prefix (`np`).** Owners always have it; server managers can grant it to themselves; only an
+owner can grant it to someone else.
+
+```
+np on @user      # grant no-prefix (owner, or self for managers)
+np off @user     # revoke
+np list          # who has it (max 50)
+np status @user  # check one member
+!help            # works without the prefix once granted
+```
+
+**Only a handful of slash commands showing?** That is almost always a stale registration, not a
+code bug — run the doctor:
+
+```bash
+npm run deploy:check     # compares Discord's list with this code, names what is missing
+npm run deploy:force     # clears the scope, then registers all 100
+```
+
+The doctor also flags commands registered **both** globally and in a guild (duplicates in the
+picker), and stale commands left from an older deploy. Global commands can take up to an hour to
+appear; guild commands (`GUILD_ID`) are instant.
+
 ## How it is built
 
 ```
@@ -115,7 +146,10 @@ src/generated/handlers.js    preset wrappers that re-run a curated command
 src/generated/registry.js    builds 987 commands, enforces the 100-slash budget
 src/generated/extras.js      case-list and modstats
 src/lib/commands.js          curated + generated merge, collision + budget checks
-scripts/verify.js            the test harness (1,229 checks)
+src/lib/owners.js            owner IDs, permission bypass
+src/lib/noprefix.js          no-prefix grants, stored per guild
+scripts/doctor.js            deploy doctor: registered vs expected, duplicates, stale
+scripts/verify.js            the test harness (1,240 checks)
 ```
 
 Design rules that are enforced by the code:
@@ -138,8 +172,13 @@ discord.js builders (invalid CV2 throws there), unit-tests durations, permission
 pagination and both storage backends, renders animated emoji tags, pages the 1000-command help, and
 drives presets end to end: `warn-spam` records a warning, `automod-spam-off` writes the setting,
 `purge-25` runs the pre-confirmed purge, `/ban` issues the ban and logs the case, `/warn` escalates.
+It also proves owner bypass, the no-prefix add/remove/cap flow, and the doctor's diff logic.
 
 ## Animated custom emoji
+
+A ready-made animated pack (6 GIFs drawn for this palette) is documented in
+[`docs/EMOJI_PACK.md`](docs/EMOJI_PACK.md) and ships as `emoji-pack.zip`. Upload the GIFs, copy
+their IDs, and the cards animate.
 
 Cards render whatever `EMOJI_<KEY>` resolves to, animated included:
 
@@ -151,7 +190,8 @@ EMOJI_WARN='<a:my_warn:111111111111111111>'   # full tag wins, name and animatio
 ```
 
 A bad ID falls back to Unicode, so a wrong environment value degrades instead of printing a broken
-tag. The bot needs access to the emoji (it must be in a server that has it, or it must be an
+tag. `/emojis` shows the resolved state of every key (`animated`, `static custom`, `unicode
+fallback`) — the fastest way to see whether your IDs actually work. The bot needs access to the emoji (it must be in a server that has it, or it must be an
 application emoji); Discord silently drops a tag the bot cannot see.
 
 ## Known limits

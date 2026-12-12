@@ -48,6 +48,7 @@ module.exports = {
             { name: 'Missing', value: info.missing.length ? info.missing.slice(0, 20).join(', ') : 'none' },
             { name: 'Next', value: info.missing.length ? 'Run `emojipack upload`' : 'Everything is live — check `/emojis`' },
           ],
+          emojiKey: 'max_spark',
           footer: 'Application emojis need no server boost',
         }),
       );

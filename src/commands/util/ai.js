@@ -115,7 +115,7 @@ module.exports = {
             { name: 'Your usage today', value: `${used}/${dailyLimit(ctx.guildId)} — ${bar((used / dailyLimit(ctx.guildId)) * 100)}` },
             { name: 'Threads', value: `${threads.count()} reply threads live` },
           ],
-          footer: 'Reply to any AI answer to continue that conversation',
+          footer: 'Max AI • Developed By @notmaxxz',
         }),
       );
     }
@@ -164,7 +164,7 @@ module.exports = {
       fields: sources.length
         ? [{ name: 'Sources', value: sources.slice(0, 5).map((entry, index) => `[${index + 1}] ${cut(entry.title, 60)} — ${entry.url}`).join('\n') }]
         : [],
-      footer: `${result.model} • ${count}/${limit} • is message ko reply karke aage baat karo`,
+      footer: 'Max AI • Developed By @notmaxxz • reply karke aage baat karo',
     });
 
     const sent = await ctx.reply(payload);

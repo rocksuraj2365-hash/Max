@@ -81,7 +81,7 @@ function renderHome({ commands, ownerId }) {
     toneIcon: false,
     title: `${emoji('home')} MAX Command Center`,
     body: [
-      `${emoji('spark')} **${all.length} commands** · ${slash} slash · ${all.length - slash} prefix-only`,
+      `${emoji('star')} **${all.length} commands** · ${slash} slash · ${all.length - slash} prefix-only`,
       '',
       sections.join(`\n${rule()}\n`),
       '',

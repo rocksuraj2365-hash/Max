@@ -208,6 +208,7 @@ async function handleMessage(client, message) {
         warn(
           `Automod in ${message.guild.name}`,
           `**Reason** ${worst.reason}\n**Timeout** ${formatDuration(ms)}`,
+          { emojiKey: 'shield' },
         ),
       )
       .catch(() => {});

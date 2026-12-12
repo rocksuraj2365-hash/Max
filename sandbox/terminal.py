@@ -4,7 +4,7 @@ MAX sandboxed terminal — a *safe* command runner, not an OS shell.
 
 Why not a real shell? The bot process holds DISCORD_TOKEN; an arbitrary shell would let any
 user read the environment, exfiltrate the token and own the host. This module only exposes
-pure functions: no os, no subprocess, no eval of arbitrary code, no file or network access.
+pure functions: no os module, no process spawning, no arbitrary-code evaluation, no file or network access.
 
 Usage:
     python3 sandbox/terminal.py help

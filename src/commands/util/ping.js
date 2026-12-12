@@ -8,7 +8,7 @@ module.exports = {
   name: 'ping',
   description: 'Latency, uptime and storage status',
   category: 'util',
-  aliases: ['latency', 'status'],
+  aliases: ['pg', 'lat'],
   usage: '',
   guildOnly: false,
   userPermissions: [],

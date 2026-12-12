@@ -352,6 +352,33 @@ async function main() {
   const runnerLib = require('../src/lib/runner');
   const banCmd = commands.get('ban');
 
+  await checkAsync('ownerOnly commands are refused for everyone else', async () => {
+    const emojipack = commands.get('emojipack');
+    const base = {
+      guild: { id: 'g1', members: { me: { permissions: { has: () => true } } } },
+      member: { permissions: { has: () => true } },
+      isSlash: false,
+      reply: async () => {},
+    };
+    const denied = await runnerLib.guard(emojipack, { ...base, author: { id: '111111111111111111' } });
+    assert.match(JSON.stringify(denied), /Owner only/);
+    const allowed = await runnerLib.guard(emojipack, { ...base, author: { id: '1329092621083086874' } });
+    assert.strictEqual(allowed, null);
+  });
+
+  check('bundled emoji pack is complete and readable', () => {
+    const uploader = require('../src/lib/emoji-uploader');
+    const state = uploader.status();
+    assert.strictEqual(state.count, 25, `manifest has ${state.count}`);
+    const fs2 = require('node:fs');
+    const path2 = require('node:path');
+    for (const name of Object.keys(uploader.manifest().emojis)) {
+      const file = path2.join(uploader.ASSETS, `${name}.b64`);
+      assert.ok(fs2.existsSync(file), `missing asset for ${name}`);
+      assert.ok(fs2.readFileSync(file, 'utf8').trim().length > 100, `asset for ${name} looks empty`);
+    }
+  });
+
   await checkAsync('owner bypasses a command permission check', async () => {
     const allowed = await runnerLib.guard(banCmd, {
       guild: { id: 'g1', members: { me: { permissions: { has: () => true } } } },

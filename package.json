@@ -13,7 +13,8 @@
     "deploy": "node --env-file=.env scripts/deploy-commands.js",
     "deploy:force": "node --env-file=.env scripts/deploy-commands.js --force",
     "deploy:check": "node --env-file=.env scripts/doctor.js",
-    "verify": "node scripts/verify.js"
+    "verify": "node scripts/verify.js",
+    "emojis:upload": "node --env-file=.env scripts/upload-emojis.js"
   },
   "dependencies": {
     "discord.js": "^14.16.3"

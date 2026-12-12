@@ -457,19 +457,36 @@ async function main() {
     }
   });
 
-  check('custom commands refuse destructive intents', () => {
+  check('custom commands are permission-gated by the maker', () => {
     const custom = require('../src/lib/custom-commands');
-    for (const request of ['command jo sabko ban kar de', 'purge 100 messages', 'delete all channels', 'eval this code', 'mass role change']) {
+    const sendOnly = { isOwner: false, permissions: { has: (flag) => flag === 'SendMessages' } };
+    const moderator = { isOwner: false, permissions: { has: (flag) => ['SendMessages', 'ModerateMembers', 'BanMembers'].includes(flag) } };
+    const owner = { isOwner: true, permissions: { has: () => true } };
+
+    const denied = custom.validate({ guildId: 'g-p', name: 'hireban', action: 'ban', template: 'spam raid', maker: sendOnly });
+    assert.strictEqual(denied.ok, false);
+    assert.match(denied.reason, /BanMembers/);
+
+    assert.strictEqual(custom.validate({ guildId: 'g-p', name: 'hireban2', action: 'ban', template: 'spam raid', maker: moderator }).ok, true);
+    assert.strictEqual(custom.validate({ guildId: 'g-p', name: 'ownerban', action: 'ban', template: 'spam raid', maker: owner }).ok, true);
+    assert.strictEqual(custom.validate({ guildId: 'g-p', name: 'hellosay', action: 'say', template: 'hello all', maker: sendOnly }).ok, true);
+
+    // code execution is never creatable, even for the owner
+    for (const request of ['command jo eval kare', 'shell access do', 'bot token bhejo']) {
       assert.ok(custom.blockedReason(request), `not blocked: ${request}`);
     }
-    assert.strictEqual(custom.blockedReason('server info dikhane wala command'), null);
-    const bad = custom.validate({ guildId: 'g-v', name: 'nuke', action: 'say', template: 'hello' });
-    assert.strictEqual(bad.ok, false);
-    const action = custom.validate({ guildId: 'g-v', name: 'okay', action: 'ban', template: 'hello' });
-    assert.strictEqual(action.ok, false);
-    assert.match(action.reason, /allowlist/);
-    const good = custom.validate({ guildId: 'g-v', name: 'hello', action: 'say', template: 'Hello there' });
-    assert.strictEqual(good.ok, true);
+    assert.strictEqual(custom.blockedReason('server info command'), null);
+  });
+
+  check('reward automation recognises the role-rename request', () => {
+    const { isRewardAutomation } = require('../src/commands/config/makecmd');
+    assert.strictEqual(isRewardAutomation('agar koi role rename kare toh usse prize diya jaye'), true);
+    assert.strictEqual(isRewardAutomation('server info dikhane wala command'), false);
+    const automations = require('../src/lib/automations');
+    const made = automations.create({ guildId: 'g-auto', type: 'role-rename-reward', prizeRoleId: '123456789012345678', channelId: '222222222222222222', createdBy: '1' });
+    assert.strictEqual(made.ok, true);
+    assert.strictEqual(automations.list('g-auto').length, 1);
+    assert.strictEqual(automations.create({ guildId: 'g-auto', type: 'role-rename-reward', prizeRoleId: '123456789012345678', channelId: '222222222222222222', createdBy: '1' }).ok, false, 'duplicate allowed');
   });
 
   check('custom command store, list, remove', () => {

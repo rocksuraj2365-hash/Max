@@ -317,13 +317,13 @@ module.exports = {
       }
 
       if (intent.intent === 'cli') {
-        const cliInput = prompt.replace(/^cli\\s*/i, '').trim() || prompt;
+        const cliInput = prompt.replace(/^cli\s*/i, '').trim() || prompt;
         const isOwner = owners.isOwner(ctx.author.id);
         const isManager = Boolean(ctx.member?.permissions?.has?.('ManageGuild'));
         const out = await cliSandbox.run(cliInput, { isOwner, isManager });
         return ctx.reply(
           out.ok
-            ? card({ tone: 'ok', emojiKey: 'max_dev', title: 'MAX CLI', body: `\\`\\`text\\n${out.output}\\n\\`\\``, footer: 'Restricted CLI • no unrestricted host shell' })
+            ? card({ tone: 'ok', emojiKey: 'max_dev', title: 'MAX CLI', body: out.output`, footer: 'Restricted CLI • no unrestricted host shell' })
             : card({ tone: 'warn', emojiKey: 'max_dev', title: 'CLI refused', body: out.message || 'Command failed.', footer: 'Use !ai cli help for allowed commands' }),
         );
       }

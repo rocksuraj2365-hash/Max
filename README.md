@@ -99,6 +99,15 @@ Prefix equivalents work everywhere (`!ban @user spam`), with quoted reasons supp
 *user* permission checks, so every command is usable without granting a role — Discord's own bot
 permissions are still enforced, because the bot cannot do what it cannot do.
 
+**Short forms.** Every command has short aliases: `!b` ban, `!k` kick, `!m` timeout, `!w` warn,
+`!p` purge, `!sm` slowmode, `!lock` lockdown, `!h` help, `!n` no-prefix, `!am` automod, and the
+generated families too — `!p25` = `purge-25`, `!t45m` = `timeout-45m`, `!w-spam` = `warn-spam`,
+`!cl` = `case-list`. 1,030 aliases total, collisions rejected at boot.
+
+**Slash commands not showing up?** The bot now re-registers on boot and only touches Discord when
+the set actually differs (`AUTO_DEPLOY=false` disables it). Logs show
+`[commands] registered 100 slash commands (global) — was 16`.
+
 **No-prefix (`np`).** Owners always have it; server managers can grant it to themselves; only an
 owner can grant it to someone else.
 
@@ -176,9 +185,15 @@ It also proves owner bypass, the no-prefix add/remove/cap flow, and the doctor's
 
 ## Animated custom emoji
 
-A ready-made animated pack (6 GIFs drawn for this palette) is documented in
-[`docs/EMOJI_PACK.md`](docs/EMOJI_PACK.md) and ships as `emoji-pack.zip`. Upload the GIFs, copy
-their IDs, and the cards animate.
+**The 25-icon pack** (11 animated) is mapped in `src/config/emoji-pack.js`. Upload it as
+*application emojis* and the bot picks the IDs up automatically — no `.env` editing:
+
+```bash
+npm run emojis:upload -- ./discord_emojis.zip   # then restart; /emojis shows the result
+```
+
+It renames each file to the name MAX renders (`max_ok`, `max_ban`, …) and caches IDs in
+`data/emojis.json`.
 
 Cards render whatever `EMOJI_<KEY>` resolves to, animated included:
 

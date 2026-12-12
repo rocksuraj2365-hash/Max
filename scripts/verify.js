@@ -151,6 +151,17 @@ async function main() {
     }
   });
 
+  check('no slash command uses sub-commands or sub-command groups', () => {
+    const banned = new Set([1, 2]); // 1 = SUB_COMMAND, 2 = SUB_COMMAND_GROUP
+    for (const command of commands.values()) {
+      if (command.slashEnabled === false) continue;
+      const json = buildSlashData(command).toJSON();
+      for (const option of json.options || []) {
+        assert.ok(!banned.has(option.type), `${command.name} has a sub-command option (type ${option.type})`);
+      }
+    }
+  });
+
   check('every generated name follows the preset grammar', () => {
     const families = /^(automod-(spam|link|invite|caps|mentions|duplicate)-(on|off|status)|timeout-\d{1,2}[mh]|purge-\d{1,3}|purgeuser-\d{1,3}|slowmode-\d{1,3}|(warn|ban|kick|mute|unban)-[a-z0-9-]+|case-list|modstats)$/;
     for (const [name, command] of commands) {
@@ -428,6 +439,24 @@ async function main() {
     assert.strictEqual(overflow.ok, false);
     assert.match(overflow.reason, /full/);
     noprefix.clear('g-cap');
+  });
+
+  check('AI client reports unconfigured state instead of throwing', async () => {
+    const ai = require('../src/lib/ai');
+    const saved = process.env.AI_API_KEY;
+    delete process.env.AI_API_KEY;
+    assert.strictEqual(ai.configured(), false);
+    const result = await ai.ask({ prompt: 'hello' });
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.reason, 'missing-key');
+    assert.match(ai.explain(result), /AI_API_KEY/);
+    if (saved !== undefined) process.env.AI_API_KEY = saved;
+  });
+
+  check('AI prompt is bounded', () => {
+    const ai = require('../src/lib/ai');
+    assert.strictEqual(ai.clampPrompt('x'.repeat(5000)).length, ai.MAX_PROMPT);
+    assert.strictEqual(ai.clampPrompt('  a   b  '), 'a b');
   });
 
   check('registration compares command sets correctly', () => {

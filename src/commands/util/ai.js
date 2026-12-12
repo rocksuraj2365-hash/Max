@@ -317,7 +317,7 @@ module.exports = {
       }
 
       if (intent.intent === 'cli') {
-        const cliInput = prompt.replace(/^cli\s*/i, '').trim() || prompt;
+        const cliInput = prompt.replace(/^cli\s*/i, '').replace(/^run\s+(python|node)\b/i, '$1').trim() || prompt;
         const isOwner = owners.isOwner(ctx.author.id);
         const isManager = Boolean(ctx.member?.permissions?.has?.('ManageGuild'));
         const out = await cliSandbox.run(cliInput, { isOwner, isManager });

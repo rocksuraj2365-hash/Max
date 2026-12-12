@@ -30,6 +30,18 @@ const ENV_KEY = {
   brave: 'BRAVE_API_KEY',
 };
 
+/** Tavily keys look like `tvly-…`; a wrong paste is the most common setup mistake. */
+function keyLooksValid(name, value) {
+  if (!value) return false;
+  if (name === 'tavily') return /^tvly-/i.test(String(value)) || String(value).length >= 20;
+  if (name === 'serper') return String(value).length >= 20;
+  if (name === 'firecrawl') return /^fc-/i.test(String(value)) || String(value).length >= 20;
+  if (name === 'exa') return String(value).length >= 20;
+  if (name === 'searx') return /^https?:\/\//i.test(String(value));
+  if (name === 'brave') return String(value).length >= 20;
+  return false;
+}
+
 function provider(env = process.env) {
   return ORDER.find((name) => Boolean(env[ENV_KEY[name]])) || null;
 }
@@ -55,12 +67,28 @@ async function callBrave(query, key, limit) {
 }
 
 async function callTavily(query, key, limit) {
-  const res = await fetch('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ api_key: key, query, max_results: limit, search_depth: 'basic' }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  // Current API: Authorization: Bearer tvly-…  Legacy keys still accept api_key in the body.
+  const attempt = async (useBody) => {
+    const res = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(useBody ? {} : { authorization: `Bearer ${key}` }),
+      },
+      body: JSON.stringify({
+        ...(useBody ? { api_key: key } : {}),
+        query,
+        max_results: limit,
+        search_depth: 'basic',
+        include_answer: false,
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    return res;
+  };
+
+  let res = await attempt(false);
+  if (res.status === 401 || res.status === 403) res = await attempt(true);
   if (!res.ok) return { ok: false, reason: `http-${res.status}` };
   const body = await res.json();
   const results = (body?.results || []).slice(0, limit).map((entry) => ({
@@ -187,4 +215,4 @@ function explain(result) {
   }
 }
 
-module.exports = { search, provider, asContext, explain, clean, MAX_QUERY, ORDER, ENV_KEY };
+module.exports = { search, provider, asContext, explain, clean, MAX_QUERY, ORDER, ENV_KEY, keyLooksValid };

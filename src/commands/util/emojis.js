@@ -1,48 +1,58 @@
 'use strict';
 
-const { auditEmojiSet, EMOJIS } = require('../../config/emojis');
+const { auditEmojiSet, EMOJIS, resetAppEmojiCache, emoji } = require('../../config/emojis');
+const emojiCache = require('../../lib/emoji-cache');
+const { PACK } = require('../../config/emoji-pack');
 const { card, bar } = require('../../lib/cards');
+
+const TONES = ['ok', 'error', 'warn', 'info', 'mod', 'premium', 'boost'];
 
 module.exports = {
   name: 'emojis',
-  description: 'Show which custom/animated emoji are active (and which fell back)',
+  description: 'Show uploaded emoji, preview them, and spot broken IDs',
   category: 'util',
   aliases: ['em', 'emoji', 'emoji-check'],
-  usage: '',
+  usage: '[filter]',
   guildOnly: false,
   userPermissions: [],
   botPermissions: [],
-  options: [],
+  options: [
+    { type: 'string', name: 'filter', description: 'Only show keys containing this text (e.g. max_ban, sword)', required: false, maxLength: 32 },
+  ],
 
   async execute(ctx) {
+    const filter = (ctx.string(0) || '').toLowerCase().trim();
+    resetAppEmojiCache();
+    const cache = emojiCache.all();
+    const cached = Object.keys(cache).length;
     const audit = auditEmojiSet();
-    const lines = Object.keys(EMOJIS).map((key) => {
-      const envKey = `EMOJI_${key.toUpperCase()}`;
-      const value = audit.resolved[key];
-      const state = audit.animated.includes(key)
-        ? 'animated'
-        : audit.unicode.includes(key)
-          ? 'unicode fallback'
-          : 'static custom';
-      return `${value} **${key}** — \`${envKey}\` • ${state}`;
+
+    const keys = Object.keys(PACK).filter((key) => !filter || key.includes(filter));
+    const rows = keys.slice(0, 40).map((key) => {
+      const tag = emoji(key);
+      const state = cached[key] ? 'uploaded' : audit.unicode.includes(key) ? 'unicode' : 'custom';
+      return `${tag || '•'} \`${key}\` — ${state}`;
     });
 
-    const animated = audit.animated.length;
-    const unicode = audit.unicode.length;
-    const percent = Math.round(((animated + (audit.total - animated - unicode)) / audit.total) * 100);
+    const preview = TONES.map((tone) => `${emoji(tone)} \`${tone}\``).join('   ');
+    const percent = Math.round((cached / Math.max(1, Object.keys(PACK).length)) * 100);
 
     return ctx.reply(
       card({
-        tone: animated > 0 ? 'ok' : 'warn',
+        tone: cached ? 'ok' : 'warn',
         title: 'Emoji health',
-        body: lines.join('\n'),
+        body: rows.length ? rows.join('\n') : 'No key matches that filter.',
         fields: [
-          { name: 'Custom + animated', value: `${animated + (audit.total - animated - unicode)}/${audit.total} — ${bar(percent)}` },
-          { name: 'Banner GIF', value: process.env.BANNER_GIF_URL ? 'configured' : 'not set (`BANNER_GIF_URL`)' },
+          { name: 'Uploaded', value: `${cached}/${Object.keys(PACK).length} — ${bar(percent)}` },
+          { name: 'Tone preview', value: preview || 'none' },
+          { name: 'Source', value: cached ? 'database (`app.emojis`)' : 'nothing yet' },
+          ...(cached
+            ? []
+            : [{ name: 'Fix', value: 'Run `!emojipack upload` (needs `CLIENT_ID`). If it fails, `/ai`-style card will say why.' }]),
         ],
-        footer: unicode
-          ? `${unicode} emoji fall back to Unicode — add IDs in .env to brand them`
-          : 'Every emoji is a custom tag',
+        footer: filter
+          ? `Filter: ${filter} • ${keys.length} match${keys.length === 1 ? '' : 'es'}`
+          : `Showing ${Math.min(keys.length, 40)}/${keys.length} pack emoji • restart not needed after upload`,
       }),
     );
   },

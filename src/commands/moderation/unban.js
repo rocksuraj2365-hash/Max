@@ -66,6 +66,7 @@ module.exports = {
           { name: 'Reason', value: reason },
           { name: 'Case', value: `#${caseId}` },
         ],
+        emojiKey: 'max_ok',
         footer: `Lifted by ${ctx.author.tag}`,
       }),
     );

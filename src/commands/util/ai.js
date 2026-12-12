@@ -6,6 +6,8 @@ const aiLib = require('../../lib/ai');
 const searchLib = require('../../lib/search');
 const threads = require('../../lib/ai-threads');
 const ops = require('../../lib/ops');
+const tools = require('../../lib/tools');
+const owners = require('../../lib/owners');
 
 const DEFAULT_DAILY_LIMIT = 40;
 const history = new Map();
@@ -150,8 +152,49 @@ module.exports = {
       }
     }
 
+    // External read-only tools (safe curl / dns / github). Owner or managers only.
+    const ext = ops.detectTool(prompt);
+    if (['http_get', 'dns', 'github'].includes(ext)) {
+      const operator = ctx.isOwner || owners.isOwner(ctx.author.id) || ctx.member?.permissions?.has?.('ManageGuild');
+      if (!operator) {
+        return ctx.reply(err('Tool access', 'Ye tools sirf owner/managers ke liye hain.', {
+          fields: [{ name: 'Available to you', value: '`!ai` questions, search, aur bot diagnostics' }],
+        }));
+      }
+      const arg = ops.extractArg(prompt);
+      if (!arg) return ctx.reply(err('Kya fetch karun?', 'URL, host ya owner/repo likho — jaise `!ai fetch https://discord.js.org`'));
+
+      const out = ext === 'http_get'
+        ? await tools.httpGet(arg)
+        : ext === 'dns'
+          ? await tools.dnsLookup(arg)
+          : await tools.githubRepo(arg);
+
+      if (!out.ok) {
+        const reasons = {
+          'private-address': 'Private/internal address blocked (SSRF guard).',
+          'https-only': 'Sirf https:// URLs allowed.',
+          'blocked-host': 'Ye host blocked hai.',
+          'dns-failed': 'DNS resolve nahi hua.',
+          timeout: 'Timeout ho gaya.',
+          'invalid-url': 'URL valid nahi hai.',
+          'invalid-repo': 'Repo `owner/name` format me likho.',
+        };
+        return ctx.reply(err('Tool failed', reasons[out.reason] || `Failed (${out.reason})`));
+      }
+
+      if (ext === 'http_get') {
+        const body = String(out.text || '').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        question = [`Sawaal: ${prompt}`, `URL: ${out.url}`, 'Neeche page ka text hai. Isi ka use karke short jawab do.', body.slice(0, 2500)].join('\n\n');
+      } else if (ext === 'dns') {
+        question = [`Sawaal: ${prompt}`, `DNS: ${out.host} -> ${out.addresses.join(', ')}`, 'Isi data se jawab do.'].join('\n');
+      } else {
+        question = [`Sawaal: ${prompt}`, `GitHub: ${JSON.stringify(out)}`, 'Isi data se jawab do.'].join('\n');
+      }
+    }
+
     // Read-only ops: the model gets the bot's real state when the question asks for it.
-    const tool = ops.detectTool(prompt);
+    const tool = ['http_get', 'dns', 'github'].includes(ext) ? null : ext;
     if (tool) {
       const data = ops.run(tool, { client: ctx.client, guild: ctx.guild, memberId: ctx.author.id });
       if (data) {

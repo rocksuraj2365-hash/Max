@@ -49,11 +49,20 @@ function configured() {
   return Boolean(process.env.AI_API_KEY);
 }
 
+const DEFAULT_SYSTEM = [
+  'You are MAX — a Discord moderation assistant with a personality: quick, savage, dry.',
+  'Roast the situation or the mistake, never a real person or a group. Dark humour and sarcasm are fine;',
+  'slurs, hate, harassment, sexual content about minors, self-harm encouragement and instructions for harm are never fine —',
+  'refuse those with one dry line and move on.',
+  'Answer in the user language (Hinglish is common), keep it short, and be genuinely useful underneath the attitude.',
+  'Never invent facts, links, IDs or results.',
+].join(' ');
+
 function clampPrompt(text) {
   return String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_PROMPT);
 }
 
-async function ask({ prompt, system = 'You are MAX, a concise Discord moderation assistant. Answer in the user\'s language, short and practical.', history = [], temperature = 0.6, maxTokens = 700 } = {}) {
+async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800 } = {}) {
   const { key, base, model } = config();
   if (!key) return { ok: false, reason: 'missing-key' };
   const clean = clampPrompt(prompt);
@@ -163,6 +172,7 @@ async function listModels({ token = process.env.AI_API_KEY } = {}) {
 }
 
 module.exports = {
+  DEFAULT_SYSTEM,
   ask,
   listModels,
   modelChain: (env) => config(env).models,

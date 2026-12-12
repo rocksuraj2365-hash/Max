@@ -6,6 +6,7 @@ const aiLib = require('../../lib/ai');
 const searchLib = require('../../lib/search');
 const threads = require('../../lib/ai-threads');
 const ops = require('../../lib/ops');
+const builder = require('../../lib/command-builder');
 const tools = require('../../lib/tools');
 const owners = require('../../lib/owners');
 
@@ -48,6 +49,42 @@ function wantsLimit(text) {
   return /^limit\b/i.test(String(text).trim());
 }
 
+/** Fast path: obvious build/list/delete requests skip the classifier round-trip. */
+function quickIntent(text) {
+  const t = String(text || '').toLowerCase();
+  if (/^list\b|kitni command|commands? (list|dikhao)|custom commands? dikhao/.test(t)) return { intent: 'list' };
+  if (/delete.*command|command.*delete|hata do.*command/.test(t)) return { intent: 'delete' };
+  if (/(command|cmd)\b.{0,25}\b(banao|bana|bana do|create|make|likho)|^banao\b|aisa command|ek command (jo|banao)|code likh/.test(t)) return { intent: 'build' };
+  return null;
+}
+
+const CLASSIFIER = [
+  'Classify a Discord message for a moderation bot.',
+  'Reply with ONLY JSON: {"intent":"chat|build|list|delete","name":"optional-command-name"}',
+  'build = the user wants a new custom command created (e.g. "make a command that posts rules").',
+  'list = wants to see existing custom commands. delete = wants one removed. chat = everything else.',
+].join(' ');
+
+/** Let the model decide what the user means; fall back to rules when it is unavailable. */
+async function classify(text) {
+  const quick = quickIntent(text);
+  if (quick) return quick;
+  if (!aiLib.configured()) return { intent: 'chat' };
+  const result = await aiLib.ask({ system: CLASSIFIER, prompt: String(text).slice(0, 800), temperature: 0, maxTokens: 120 });
+  if (result.ok) {
+    const match = result.text.match(/\{[\s\S]*\}/);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]);
+        if (['chat', 'build', 'list', 'delete'].includes(parsed.intent)) return parsed;
+      } catch {
+        /* fall through */
+      }
+    }
+  }
+  return { intent: 'chat' };
+}
+
 /** "make me a command" / "code likho" → actually build it, don't dump code. */
 function wantsCommand(text) {
   const t = String(text || '').toLowerCase();
@@ -88,19 +125,24 @@ module.exports = {
       return ctx.reply(card({ tone: 'ok', emojiKey: 'max_chart', title: 'Daily limit updated', body: `${capped} answers/user/day`, footer: 'Env default: AI_DAILY_LIMIT' }));
     }
 
-    if (wantsCommand(prompt)) {
-      const makecmd = ctx.client.commands.get('makecmd');
-      if (!makecmd) return ctx.reply(err('Builder missing', '`makecmd` command load nahi hui.'));
+    // The model decides what the message means: chat, build a command, list, or delete.
+    const intent = await classify(prompt);
+    if (intent.intent !== 'chat') {
       if (!ctx.guild) return ctx.reply(err('Server only', 'Custom commands sirf server me ban sakte hain.'));
       const allowed = ctx.member?.permissions?.has?.('ManageGuild') || owners.isOwner(ctx.author.id);
+      if (intent.intent === 'list') return ctx.reply(await builder.listCommands(ctx));
+      if (intent.intent === 'delete') {
+        if (!allowed) return ctx.reply(err('Permission needed', '`Manage Server` chahiye.'));
+        const name = (intent.name || prompt.split(/\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        return ctx.reply(await builder.deleteCommand(ctx, name));
+      }
       if (!allowed) {
         return ctx.reply(err('Permission needed', 'Command banane ke liye `Manage Server` chahiye.', {
           fields: [{ name: 'Tumhare paas', value: 'sirf `!ai` ke sawaal, search aur diagnostics' }],
         }));
       }
-      // Same context, so makecmd sees the prompt as its request — it creates the command and
-      // replies with the exact "type this" line instead of printing source code.
-      return makecmd.execute(ctx);
+      // Build it for real: stored command + "type this" line. Never source code.
+      return ctx.reply(await builder.build(ctx, { request: prompt, name: intent.name || null }));
     }
 
     if (wantsReset(prompt)) {
@@ -239,7 +281,6 @@ module.exports = {
     const payload = card({
       tone: 'info',
       emojiKey: 'max_ai',
-      size: 'large',
       title: 'MAX AI',
       body: cut(result.text, 3000),
       fields: sources.length
@@ -265,6 +306,8 @@ module.exports = {
   DEFAULT_DAILY_LIMIT,
   dailyLimit,
   wantsCommand,
+  quickIntent,
+  classify,
   wantsLimit,
   wantsWeb,
   wantsStatus,

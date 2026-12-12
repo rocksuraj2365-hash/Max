@@ -278,6 +278,48 @@ async function main() {
     assert.strictEqual(hasAnyModPermission({ permissions: { has: () => false } }), false);
   });
 
+  const { allowed: aiActionAllowed } = require('../src/lib/actions');
+  const { PermissionsBitField } = require('discord.js');
+  const manageChannels = new PermissionsBitField(PermissionsBitField.Flags.ManageChannels);
+  const noPermissions = new PermissionsBitField(0n);
+
+  check('AI action permission gate accepts a normalized PermissionsBitField (slash)', () => {
+    assert.strictEqual(aiActionAllowed('channel_create', manageChannels).ok, true);
+  });
+  check('AI action permission gate refuses a caller missing ManageChannels', () => {
+    assert.strictEqual(aiActionAllowed('channel_create', noPermissions).ok, false);
+  });
+  check('AI action permission gate still accepts a GuildMember-like object', () => {
+    assert.strictEqual(aiActionAllowed('channel_create', { permissions: manageChannels }).ok, true);
+  });
+
+  const { createContext } = require('../src/lib/context');
+  check('slash context uses interaction.memberPermissions instead of raw member permissions', () => {
+    const ctx = createContext({
+      client: {},
+      interaction: {
+        guild: {},
+        channel: {},
+        member: { permissions: '16' },
+        memberPermissions: manageChannels,
+        user: {},
+      },
+    });
+    assert.strictEqual(ctx.memberPermissions, manageChannels);
+  });
+  check('prefix context exposes message member permissions', () => {
+    const ctx = createContext({
+      client: {},
+      message: {
+        guild: {},
+        channel: {},
+        member: { permissions: manageChannels },
+        author: {},
+      },
+    });
+    assert.strictEqual(ctx.memberPermissions, manageChannels);
+  });
+
   // -------------------------------------------------------------- automod
   section('Automod decisions');
   const automod = require('../src/handlers/automod');

@@ -11,6 +11,9 @@
  *   SEARX_URL         your own SearXNG — unlimited, no key at all
  *   BRAVE_API_KEY     Brave — kept last: since Feb 2026 it requires a card
  *
+ * With no key at all, Firecrawl's **keyless** endpoint is used (no account, no card,
+ * capped per IP) — so web search works out of the box.
+ *
  * Public scrapers (DuckDuckGo HTML, SearXNG demos) answer 202/403 to datacenter IPs,
  * so they are not used: no provider means `{ ok:false, reason:'no-provider' }` and the
  * command says so instead of inventing an answer.
@@ -19,7 +22,7 @@
 const TIMEOUT_MS = 15000;
 const MAX_QUERY = 300;
 
-const ORDER = ['tavily', 'serper', 'firecrawl', 'exa', 'searx', 'brave'];
+const ORDER = ['tavily', 'serper', 'firecrawl', 'exa', 'searx', 'brave', 'keyless'];
 
 const ENV_KEY = {
   tavily: 'TAVILY_API_KEY',
@@ -43,7 +46,7 @@ function keyLooksValid(name, value) {
 }
 
 function provider(env = process.env) {
-  return ORDER.find((name) => Boolean(env[ENV_KEY[name]])) || null;
+  return ORDER.find((name) => name === 'keyless' || Boolean(env[ENV_KEY[name]])) || null;
 }
 
 function clean(text) {
@@ -116,21 +119,26 @@ async function callSerper(query, key, limit) {
   return { ok: true, provider: 'serper', results };
 }
 
+/** Firecrawl v2 search — with a key, or keyless (no account, capped per IP). */
 async function callFirecrawl(query, key, limit) {
-  const res = await fetch('https://api.firecrawl.dev/v1/search', {
+  const headers = { 'content-type': 'application/json' };
+  if (key) headers.authorization = `Bearer ${key}`;
+  const res = await fetch('https://api.firecrawl.dev/v2/search', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    headers,
     body: JSON.stringify({ query, limit: Math.min(10, limit) }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) return { ok: false, reason: `http-${res.status}` };
+  if (!res.ok) return { ok: false, reason: `http-${res.status}`, detail: key ? '' : 'keyless limit' };
   const body = await res.json();
-  const results = (body?.data || []).slice(0, limit).map((entry) => ({
+  const rows = body?.data?.web || body?.data || [];
+  const results = (Array.isArray(rows) ? rows : []).slice(0, limit).map((entry) => ({
     title: clean(entry.title || entry.metadata?.title),
-    url: entry.url,
-    snippet: clean(entry.description || entry.markdown?.slice(0, 300)),
+    url: entry.url || entry.metadata?.sourceURL,
+    snippet: clean(entry.description || entry.markdown?.slice(0, 300) || ''),
   }));
-  return { ok: true, provider: 'firecrawl', results };
+  if (!results.length) return { ok: false, reason: 'no-results' };
+  return { ok: true, provider: key ? 'firecrawl' : 'keyless', results };
 }
 
 async function callExa(query, key, limit) {
@@ -171,9 +179,9 @@ async function search(query, { limit = 5, env = process.env } = {}) {
   const q = String(query || '').slice(0, MAX_QUERY).trim();
   if (!q) return { ok: false, reason: 'empty-query' };
   const which = provider(env);
-  if (!which) return { ok: false, reason: 'no-provider' };
 
   try {
+    if (which === 'keyless') return await callFirecrawl(q, '', limit);
     if (which === 'tavily') return await callTavily(q, env.TAVILY_API_KEY, limit);
     if (which === 'serper') return await callSerper(q, env.SERPER_API_KEY, limit);
     if (which === 'firecrawl') return await callFirecrawl(q, env.FIRECRAWL_API_KEY, limit);
@@ -197,20 +205,22 @@ function asContext(result) {
 function explain(result) {
   switch (result.reason) {
     case 'no-provider':
-      return 'Web search off — koi bhi ek daalo: `TAVILY_API_KEY` (1,000/month free, no card), `SERPER_API_KEY` (2,500 one-time), `FIRECRAWL_API_KEY`, `EXA_API_KEY`, ya apna `SEARX_URL` (unlimited). Brave ab card maangta hai.';
+      return 'Web search unavailable. Keyless Firecrawl limit khatam hai — `SERPER_API_KEY` (2,500 free, no card), `EXA_API_KEY` ($10/month) ya apna `SEARX_URL` daalo.';
     case 'timeout':
       return 'The search provider timed out.';
     case 'network':
       return 'Could not reach the search provider.';
     case 'empty-query':
       return 'Nothing to search for.';
+    case 'no-results':
+      return 'Search me kuch nahi mila — query badal ke dekho.';
     case 'searx-json-disabled':
       return 'That SearXNG instance has JSON output disabled — enable `search.formats: [json]`.';
     default:
       if (String(result.reason).startsWith('http-401') || String(result.reason).startsWith('http-403')) {
         return 'The search provider rejected the key (401/403).';
       }
-      if (String(result.reason).startsWith('http-429')) return 'Search quota exhausted for now.';
+      if (String(result.reason).startsWith('http-429')) return 'Search quota exhausted (free tier) — thodi der baad ya key daal ke try karo.';
       return `Search failed (${result.reason}).`;
   }
 }

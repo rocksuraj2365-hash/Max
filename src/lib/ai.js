@@ -79,7 +79,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
   ];
   const { models } = config();
   let lastFailure = { ok: false, reason: 'network' };
-  const canUseTools = Array.isArray(tools) && tools.length > 0 && typeof executeTool === 'function';
+  const canUseTools = Array.isArray(tools) && tools.length > 0 && typeof executeTool === 'function';\n  const allowedToolNames = new Set((canUseTools ? tools : []).map((tool) => tool?.function?.name).filter(Boolean));
   const maxCalls = Math.max(0, Math.min(6, Number(maxToolCalls) || 0));
 
   for (const model of models) {
@@ -181,7 +181,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
         break;
       }
       finished = true;
-      return { ok: true, text: answer.trim(), model: payload.model || model, toolsUsed: executedTools };
+      return { ok: true, text: answer.trim(), model: payload.model || model, toolsUsed: executedTools, toolsOffered: canUseTools ? tools.length : 0 };
     }
 
     if (finished) break;

@@ -66,6 +66,7 @@ async function handle(client, message) {
     const history = thread.userId === message.author.id ? thread.history || [] : [];
     const commandTools = aiTools();
     const toolCtx = toolContext(client, message);
+    const requiresDiscordAction = /(?:create|make|banao|bana\\s*do).{0,35}\\b(channel|role)\\b|\\b(channel|role)\\b.{0,35}(?:create|make|banao|bana\\s*do)|\\bslowmode\\b|\\b(send|post|bhej|bhejo)\\b.{0,50}\\b(channel|message)\\b/i.test(message.content);
     const result = await aiLib.ask({
       prompt: message.content,
       history,
@@ -73,7 +74,7 @@ async function handle(client, message) {
       tools: commandTools.AI_FUNCTION_TOOLS,
       executeTool: (name, args) => commandTools.runAiTool(name, args, toolCtx),
       maxToolCalls: 4,
-      toolChoice: 'auto',
+      toolChoice: requiresDiscordAction ? { type: 'function', function: { name: 'discord_action' } } : 'auto',
     });
     if (!result.ok) {
       await message.reply(err('AI could not answer', aiLib.explain(result))).catch(() => {});

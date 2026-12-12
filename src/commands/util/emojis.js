@@ -7,7 +7,7 @@ module.exports = {
   name: 'emojis',
   description: 'Show which custom/animated emoji are active (and which fell back)',
   category: 'util',
-  aliases: ['emoji', 'emoji-check'],
+  aliases: ['em', 'emoji', 'emoji-check'],
   usage: '',
   guildOnly: false,
   userPermissions: [],

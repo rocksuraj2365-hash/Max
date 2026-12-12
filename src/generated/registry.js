@@ -31,6 +31,32 @@ const USER_OPTION = { type: 'user', name: 'user', description: 'Member to act on
 const OPTIONAL_USER = { type: 'user', name: 'user', description: 'Only act on this member', required: false };
 const REASON_OPTION = { type: 'string', name: 'reason', description: 'Why (optional)', required: false, maxLength: 300 };
 
+/** Short form for a generated command: `warn-spam` -> `w-spam`, `purge-25` -> `p25`. */
+function shortAlias(name) {
+  const table = { warn: 'w', ban: 'b', kick: 'k', mute: 'm', unban: 'u' };
+  let match = /^(warn|ban|kick|mute|unban)-(.+)$/.exec(name);
+  if (match) return `${table[match[1]]}-${match[2]}`;
+
+  match = /^timeout-(\d+)([mh])$/.exec(name);
+  if (match) return `t${match[1]}${match[2]}`;
+
+  match = /^purge-(\d+)$/.exec(name);
+  if (match) return `p${match[1]}`;
+
+  match = /^purgeuser-(\d+)$/.exec(name);
+  if (match) return `pu${match[1]}`;
+
+  match = /^slowmode-(\d+)$/.exec(name);
+  if (match) return `sm${match[1]}`;
+
+  match = /^automod-(.+)-(on|off|status)$/.exec(name);
+  if (match) return `am-${match[1]}-${match[2]}`;
+
+  if (name === 'case-list') return 'cl';
+  if (name === 'modstats') return 'ms';
+  return null;
+}
+
 /** Human duration label for timeout presets. */
 function durationLabel(minutes) {
   if (minutes % 60 === 0) return `${minutes / 60}h`;
@@ -44,7 +70,14 @@ function buildGenerated() {
 
   const add = (spec) => {
     sequence += 1;
-    commands.push({ sequence, category: 'moderation', aliases: [], botPermissions: [], ...spec });
+    const alias = spec.aliases === undefined ? shortAlias(spec.name) : null;
+    commands.push({
+      sequence,
+      category: 'moderation',
+      botPermissions: [],
+      ...spec,
+      aliases: spec.aliases === undefined ? (alias ? [alias] : []) : spec.aliases,
+    });
   };
 
   // --- Curated-behaviour extras -------------------------------------------------
@@ -242,6 +275,7 @@ module.exports = {
   buildGeneratedRegistry,
   buildGenerated,
   normalise,
+  shortAlias,
   TARGET_TOTAL,
   SLASH_LIMIT,
   durationLabel,

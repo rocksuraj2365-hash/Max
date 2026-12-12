@@ -13,7 +13,7 @@ module.exports = {
   name: 'np',
   description: 'No-prefix access: let a member run commands without the prefix',
   category: 'config',
-  aliases: ['noprefix'],
+  aliases: ['noprefix', 'n', 'nf'],
   usage: '<on|off|list|status> [user]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ManageGuild],

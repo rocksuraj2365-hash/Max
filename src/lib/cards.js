@@ -14,9 +14,47 @@ const {
 } = require('discord.js');
 
 const { toneColor, isTone } = require('../config/colors');
-const { emojiSet, TONE_ICONS } = require('../config/emojis');
+const { emojiSet } = require('../config/emojis');
 
 const MAX_CONTENT = 3900;
+
+/**
+ * Field-label icons. Every card gets context emoji automatically, so the uploaded pack
+ * is actually visible across commands instead of only in the heading.
+ */
+const FIELD_ICONS = [
+  [/\breason\b/i, 'max_note'],
+  [/\bcase\b/i, 'max_case'],
+  [/\bduration|timeout|expires\b/i, 'max_timeout'],
+  [/\bchannel\b/i, 'max_home'],
+  [/\bmoderator|staff\b/i, 'max_staff'],
+  [/\bwarning/i, 'max_warn'],
+  [/\bdm\b/i, 'max_mail'],
+  [/\bpermission/i, 'max_shield'],
+  [/\bscope|lockdown\b/i, 'max_lock'],
+  [/\bslots?\b/i, 'max_ticket'],
+  [/\bmodel\b/i, 'max_ai'],
+  [/\bprefix|automod\b/i, 'max_automod'],
+  [/\bpage\b/i, 'max_book'],
+  [/\bfilter|search\b/i, 'max_search'],
+  [/\buploaded|missing\b/i, 'max_package'],
+  [/\bsource\b/i, 'max_webhook'],
+  [/\bnext\b/i, 'max_arrow'],
+  [/\bowner|granted\b/i, 'max_crown'],
+  [/\bverified|clean\b/i, 'max_verified'],
+  [/\brules?\b/i, 'max_rules'],
+  [/\breport\b/i, 'max_report'],
+  [/\baccount age|stayed\b/i, 'max_clock'],
+  [/\bmembers?\b/i, 'max_star'],
+];
+
+function fieldIcon(name) {
+  const icons = emojiSet();
+  for (const [pattern, key] of FIELD_ICONS) {
+    if (pattern.test(name) && icons[key]) return icons[key];
+  }
+  return '';
+}
 
 /** Bound every user-supplied string before it reaches a card. */
 function cut(value, max = 1024) {
@@ -87,7 +125,7 @@ function card({
 
   let heading = title;
   if (toneIcon) {
-    const icon = (emojiKey && icons[emojiKey]) || icons[TONE_ICONS[safeTone]] || '';
+    const icon = (emojiKey && icons[emojiKey]) || icons[safeTone] || '';
     if (icon) heading = `${icon} ${heading}`;
   }
 
@@ -112,7 +150,8 @@ function card({
 
   for (const field of fields) {
     if (!field || !field.value) continue;
-    const label = field.inline === false ? '' : `**${cut(field.name, 100)}** `;
+    const icon = field.icon || fieldIcon(field.name || '');
+    const label = field.inline === false ? '' : `${icon ? `${icon} ` : ''}**${cut(field.name, 100)}** `;
     container.addTextDisplayComponents(text(`${label}${cut(field.value, 1000)}`));
   }
 
@@ -160,6 +199,8 @@ module.exports = {
   text,
   bar,
   bullets,
+  fieldIcon,
+  FIELD_ICONS,
   isImageUrl,
   MessageFlags,
 };

@@ -7,12 +7,17 @@ configurable logging and a real test harness.
 - **Runtime:** Node.js 20+, discord.js v14, CommonJS
 - **Storage:** SQLite (`better-sqlite3`) with an automatic JSON-file fallback
 - **UI:** Components V2 only (`MessageFlags.IsComponentsV2`) — no legacy embeds
-- **Tests:** `npm run verify` — 1,229 checks, no live Discord needed
+- **Tests:** `npm run verify` — 1,167 checks, no live Discord needed
 
-> **Why 100 slash and 900 prefix-only?** Discord caps an app at **100 chat-input commands per
-> scope**. That is a hard API limit, not a design choice. All 1000 commands work as prefix
-> commands (`!warn-spam @user`); the highest-priority 100 also get a slash command. The registry
-> enforces the cap and `npm run deploy` refuses to register more than 100.
+> **Why 16 slash and 984 prefix-only?** Discord caps an app at **100 chat-input commands per
+> scope**, but a clean picker beats a full one. Slash is reserved for the **curated** commands —
+> `/ban`, `/kick`, `/timeout`, `/warn`, `/unban`, `/warnings`, `/purge`, `/slowmode`, `/lockdown`,
+> `/automod`, `/help`, `/ping`, `/emojis`, `/emojipack`, `/setlog`, `/np` — each with real options
+> (`user`, `reason`, `dm`, plus `delete_days` on `/ban`).
+>
+> Every preset (`ban-spam`, `warn-slurs`, `purge-25`, …) is **prefix-only** (`!ban-spam @user`).
+> Presets never take a slash slot, so the picker stays readable and no reason is baked into a
+> slash command. `npm run deploy` refuses to register more than 100 in any case.
 
 ## Quick start
 
@@ -120,7 +125,7 @@ generated families too — `!p25` = `purge-25`, `!t45m` = `timeout-45m`, `!w-spa
 
 **Slash commands not showing up?** The bot now re-registers on boot and only touches Discord when
 the set actually differs (`AUTO_DEPLOY=false` disables it). Logs show
-`[commands] registered 100 slash commands (global) — was 16`.
+`[commands] registered 16 slash commands (global) — was 84`.
 
 **No-prefix (`np`).** Owners always have it; server managers can grant it to themselves; only an
 owner can grant it to someone else.
@@ -189,8 +194,9 @@ Design rules that are enforced by the code:
 npm run verify
 ```
 
-The harness syntax-checks every file, loads all 1000 commands and every event, asserts the exactly
-100-slash / 900-prefix split, validates every slash payload and every card tone through the
+The harness syntax-checks every file, loads all 1000 commands and every event, asserts that only
+the curated commands are slash-enabled (16 slash / 984 prefix) and that `/ban`, `/kick`,
+`/timeout` and `/warn` expose `user`, `reason` and `dm`, validates every slash payload and every card tone through the
 discord.js builders (invalid CV2 throws there), unit-tests durations, permissions, automod decisions,
 pagination and both storage backends, renders animated emoji tags, pages the 1000-command help, and
 drives presets end to end: `warn-spam` records a warning, `automod-spam-off` writes the setting,
@@ -231,8 +237,9 @@ application emoji); Discord silently drops a tag the bot cannot see.
 - Automod state (spam/duplicate counters) is in memory, so a restart clears the windows.
 - Bulk delete cannot remove messages older than 14 days — Discord's limit, surfaced in the card.
 - No dashboard; configuration is commands only.
-- 900 of the 1000 commands are prefix-only because of Discord's 100-slash cap; they cannot be
-  invoked as `/…` no matter what the configuration says.
+- 984 of the 1000 commands are prefix-only by design — the 984 presets stay `!name` only, so the
+  slash picker lists the 16 curated commands with real options instead of 100 reason-baked
+  duplicates.
 
 ## Next actions after deploying
 

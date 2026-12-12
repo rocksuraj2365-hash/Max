@@ -9,7 +9,7 @@ module.exports = {
   name: 'unban',
   description: 'Lift a ban using the user ID',
   category: 'moderation',
-  aliases: ['pardon'],
+  aliases: ['ub', 'unb', 'pardon'],
   usage: '<userId> [reason]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.BanMembers],

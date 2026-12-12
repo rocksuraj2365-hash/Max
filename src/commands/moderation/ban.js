@@ -10,7 +10,7 @@ module.exports = {
   name: 'ban',
   description: 'Ban a member and record the case',
   category: 'moderation',
-  aliases: ['banish'],
+  aliases: ['b', 'bn', 'hammer'],
   usage: '<user> [reason]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.BanMembers],

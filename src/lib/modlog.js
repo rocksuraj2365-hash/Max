@@ -2,6 +2,7 @@
 
 const db = require('./db');
 const { ok, warn, mod } = require('./cards');
+const { emoji } = require('../config/emojis');
 
 const LOG_KEYS = ['modlog', 'joinlog', 'leavelog', 'messagelog', 'automodlog'];
 
@@ -31,6 +32,19 @@ async function logTo(guild, key, payload) {
 
 const logModAction = (guild, payload) => logTo(guild, 'modlog', payload);
 
+/** Which icon a log entry wears, derived from the action it describes. */
+function iconFor(action) {
+  const text = String(action || '').toLowerCase();
+  if (text.includes('ban') && !text.includes('unban')) return 'ban';
+  if (text.includes('unban')) return 'shield';
+  if (text.includes('kick')) return 'kick';
+  if (text.includes('timeout') || text.includes('mute')) return 'timeout';
+  if (text.includes('warn')) return 'warnAdd';
+  if (text.includes('lockdown') || text.includes('lock')) return 'lock';
+  if (text.includes('automod')) return 'automod';
+  return 'case';
+}
+
 /** Standard moderation entry card. */
 function actionCard({ action, target, moderator, reason, extra = [], tone = 'mod' }) {
   const body = [
@@ -41,7 +55,8 @@ function actionCard({ action, target, moderator, reason, extra = [], tone = 'mod
   ].join('\n');
   const build = tone === 'warn' ? warn : tone === 'ok' ? ok : mod;
   return build(`${action}`, body, {
-    footer: `Case logged ${new Date().toISOString()}`,
+    emojiKey: iconFor(action),
+    footer: `${emoji('log')} logged ${new Date().toISOString()}`,
   });
 }
 

@@ -15,80 +15,45 @@
  * access to that emoji (it must be in a server the bot is in, or an application emoji).
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
 const { PACK } = require('./emoji-pack');
 
-/**
- * The approved icon vocabulary — flat geometric only (blurple / emerald / red / gold).
- *
- * Nothing else is allowed to become an emoji slot: no memes, no anime, no gradients.
- * `APPROVED` is the closed allowlist the verify suite enforces, and it is also the
- * upload checklist (docs/EMOJI_MAP.md lists name, glyph, colour and where each is used).
- *
- *   navigation (static): home, shield, wrench, code, arrow, dot, search, tag, link, wallet
- *   signal (animated):   check, cross, rosette, gift, crown, padlock, megaphone, hammer,
- *                        boot, clock, diamond, trophy
- *   supporting (static): info, note, log, star, heart, staff, premium, loading, mod
- */
+/** Semantic keys used by cards. Pack keys are merged in so one upload brands everything. */
 const CORE = {
-  // --- signal: outcomes ---------------------------------------------------------
-  check: { name: 'max_check', fallback: '✅', animated: true },
-  cross: { name: 'max_cross', fallback: '❌', animated: true },
-  warn: { name: 'max_warn', fallback: '⚠️', animated: true },
-  megaphone: { name: 'max_megaphone', fallback: '📣', animated: true },
-  rosette: { name: 'max_rosette', fallback: '🎖️', animated: true },
-  gift: { name: 'max_gift', fallback: '🎁', animated: true },
-  crown: { name: 'max_crown', fallback: '👑', animated: true },
-  padlock: { name: 'max_padlock', fallback: '🔒', animated: true },
-  shield: { name: 'max_shield', fallback: '🛡️', animated: false }, // nav + moderation, so static
-  hammer: { name: 'max_hammer', fallback: '🔨', animated: true },
-  boot: { name: 'max_boot', fallback: '👢', animated: true },
-  clock: { name: 'max_clock', fallback: '⏳', animated: true },
-  diamond: { name: 'max_diamond', fallback: '💎', animated: true },
-  trophy: { name: 'max_trophy', fallback: '🏆', animated: true },
-
-  // --- navigation: static -------------------------------------------------------
-  // shield doubles as the Moderation nav icon, which is why it is static.
-  home: { name: 'max_home', fallback: '🏠', animated: false },
-  wrench: { name: 'max_wrench', fallback: '🔧', animated: false },
-  code: { name: 'max_code', fallback: '⌨️', animated: false },
+  ok: { name: 'max_ok', fallback: '✅', animated: true },
+  error: { name: 'max_error', fallback: '❌', animated: true },
+  warn: { name: 'max_warn', fallback: '⚠️', animated: false },
+  ban: { name: 'max_ban', fallback: '🔨', animated: true },
+  kick: { name: 'max_kick', fallback: '👢', animated: true },
+  timeout: { name: 'max_timeout', fallback: '⏳', animated: true },
+  warnAdd: { name: 'max_warn_add', fallback: '📝', animated: false },
+  shield: { name: 'max_shield', fallback: '🛡️', animated: true },
   arrow: { name: 'max_arrow', fallback: '➜', animated: false },
   dot: { name: 'max_dot', fallback: '•', animated: false },
-  search: { name: 'max_search', fallback: '🔍', animated: false },
-  tag: { name: 'max_tag', fallback: '🏷️', animated: false },
-  link: { name: 'max_link', fallback: '🔗', animated: false },
-  wallet: { name: 'max_wallet', fallback: '👛', animated: false },
-
-  // --- supporting ---------------------------------------------------------------
+  spark: { name: 'max_spark', fallback: '✨', animated: true },
+  loading: { name: 'max_loading', fallback: '🔄', animated: true },
   info: { name: 'max_info', fallback: '💬', animated: false },
-  note: { name: 'max_note', fallback: '📌', animated: false },
-  log: { name: 'max_log', fallback: '📜', animated: false },
-  star: { name: 'max_star', fallback: '⭐', animated: false },
-  heart: { name: 'max_heart', fallback: '💙', animated: false },
-  staff: { name: 'max_staff', fallback: '🧑‍💼', animated: false },
-  premium: { name: 'max_premium', fallback: '💠', animated: false },
   mod: { name: 'max_mod', fallback: '🛡️', animated: false },
-  loading: { name: 'max_loading', fallback: '🔄', animated: false },
+  premium: { name: 'max_premium', fallback: '💎', animated: true },
+  boost: { name: 'max_boost', fallback: '🚀', animated: false },
+  crown: { name: 'max_crown', fallback: '👑', animated: true },
+  note: { name: 'max_note', fallback: '📌', animated: true },
+  case: { name: 'max_case', fallback: '📋', animated: false },
+  heart: { name: 'max_heart', fallback: '💙', animated: true },
+  star: { name: 'max_star', fallback: '⭐', animated: false },
+  welcome: { name: 'max_welcome', fallback: '👋', animated: true },
+  dev: { name: 'max_dev', fallback: '🧑‍💻', animated: false },
+  champion: { name: 'max_champion', fallback: '🏆', animated: false },
+  staff: { name: 'max_staff', fallback: '🧑‍💼', animated: false },
 };
 
-/** Closed allowlist: an emoji slot that is not in here fails `npm run verify`. */
-const APPROVED = Object.freeze(Object.keys(CORE));
-
-/** Tone -> icon key, so every card wears the vocabulary above. */
-const TONE_ICONS = Object.freeze({
-  ok: 'check',
-  error: 'cross',
-  warn: 'warn',
-  info: 'info',
-  mod: 'shield',
-  neutral: 'dot',
-  premium: 'diamond',
-  boost: 'crown',
+const EMOJIS = Object.freeze({
+  ...CORE,
+  // Pack entries that are not card keys yet still resolve by name (e.g. custom cards).
+  ...Object.keys(PACK).reduce((acc, key) => {
+    if (!CORE[key]) acc[key] = { name: key, fallback: PACK[key].fallback, animated: PACK[key].animated };
+    return acc;
+  }, {}),
 });
-
-const EMOJIS = Object.freeze({ ...CORE });
-
 
 /**
  * Application emoji uploaded by `npm run emojis:upload` are cached in data/emojis.json.
@@ -98,13 +63,11 @@ let appEmojiCache = null;
 
 function loadAppEmojis() {
   if (appEmojiCache) return appEmojiCache;
-  appEmojiCache = {};
   try {
-    const file = path.join(process.cwd(), 'data', 'emojis.json');
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (parsed && typeof parsed === 'object') appEmojiCache = parsed;
+    // eslint-disable-next-line global-require
+    appEmojiCache = require('../lib/emoji-cache').all();
   } catch {
-    /* no upload yet — env IDs or Unicode fallback are used */
+    appEmojiCache = {};
   }
   return appEmojiCache;
 }
@@ -188,8 +151,6 @@ function auditEmojiSet(env = process.env) {
 module.exports = {
   EMOJIS,
   CORE,
-  APPROVED,
-  TONE_ICONS,
   emoji,
   loadAppEmojis,
   resetAppEmojiCache,

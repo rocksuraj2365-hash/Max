@@ -89,7 +89,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
 
     for (let round = 0; round <= maxCalls; round += 1) {
       const body = { model, messages, temperature, max_tokens: maxTokens };
-      if (canUseTools && round < maxCalls) {
+      if (canUseTools && executedTools < maxCalls && round < maxCalls) {
         body.tools = tools;
         body.tool_choice = 'auto';
       }
@@ -136,7 +136,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (calls.length && canUseTools && round < maxCalls) {
         // Keep the exact assistant tool-call envelope so the provider can match results.
-        messages.push(message);
+        messages.push({ role: 'assistant', content: message.content ?? null, tool_calls: calls });
         for (const call of calls) {
           if (executedTools >= maxCalls) {
             messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ok: false, error: 'Tool-call limit reached for this turn.' }) });
@@ -172,7 +172,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       const textValue = typeof message.content === 'string'
         ? message.content
         : Array.isArray(message.content)
-          ? message.content.map((part) => part?.text || '').join('\\n')
+          ? message.content.map((part) => part?.text || '').join('\n')
           : '';
       const answer = textValue || message.reasoning;
       if (!answer || typeof answer !== 'string') {

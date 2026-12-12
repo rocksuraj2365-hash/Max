@@ -479,7 +479,7 @@ async function main() {
   });
 
   check('reward automation recognises the role-rename request', () => {
-    const { isRewardAutomation } = require('../src/commands/config/makecmd');
+    const { isRewardAutomation } = require('../src/lib/command-builder');
     assert.strictEqual(isRewardAutomation('agar koi role rename kare toh usse prize diya jaye'), true);
     assert.strictEqual(isRewardAutomation('server info dikhane wala command'), false);
     const automations = require('../src/lib/automations');
@@ -501,8 +501,8 @@ async function main() {
     assert.strictEqual(custom.list('g-store').length, 0);
   });
 
-  check('makecmd planner maps requests to safe actions', () => {
-    const { heuristic } = require('../src/commands/config/makecmd');
+  check('command builder maps requests to safe actions', () => {
+    const { heuristic } = require('../src/lib/command-builder');
     assert.strictEqual(heuristic('server info dikhane wala command').action, 'serverinfo');
     assert.strictEqual(heuristic('user id dekhne ke liye').action, 'userinfo');
     assert.strictEqual(heuristic('web pe search karega').action, 'search');
@@ -603,22 +603,32 @@ async function main() {
     assert.strictEqual(ops.extractArg('dns discord.com'), 'discord.com');
   });
 
-  check('"make me a command" is built, not printed as code', () => {
+  check('one command only: !ai decides chat vs build', () => {
     const command = commands.get('ai');
-    assert.strictEqual(command.wantsCommand('ek command banao jo server info de'), true);
-    assert.strictEqual(command.wantsCommand('aisa command jo role rename pe prize de'), true);
-    assert.strictEqual(command.wantsCommand('command bana do'), true);
+    assert.ok(!commands.has('makecmd'), 'makecmd must be gone');
+    assert.strictEqual(command.quickIntent('ek command banao jo server info de').intent, 'build');
+    assert.strictEqual(command.quickIntent('custom commands dikhao').intent, 'list');
+    assert.strictEqual(command.quickIntent('command delete karo rulesay').intent, 'delete');
+    assert.strictEqual(command.quickIntent('discord automod kya hai'), null);
     assert.strictEqual(command.wantsCommand('code likh do'), true);
-    assert.strictEqual(command.wantsCommand('discord automod kya hai'), false);
-    assert.strictEqual(command.wantsCommand('help chahiye'), false);
   });
 
-  check('AI answers render at 1.5x (### body) and keep the brand footer', () => {
-    const payload = cards.card({ tone: 'info', title: 'MAX AI', body: 'line one\nline two', size: 'large' });
-    const json = JSON.parse(JSON.stringify(payload));
-    const texts = json.components[0].components.filter((c) => c.type === 10).map((c) => c.content);
-    assert.ok(texts.some((t) => t.startsWith('### line one')), 'body is not enlarged');
-    assert.strictEqual(cards.enlarge('a\nb'), '### a\n### b');
+  check('long, detailed requests reach the builder intact', async () => {
+    const builder = require('../src/lib/command-builder');
+    const long = ('Please make a command that posts the server rules and a warning about spam in the rules channel, '
+      + 'with a friendly tone, and make sure it never pings anyone. ').repeat(4).trim();
+    assert.ok(long.length > 400, 'fixture too short');
+    const guessed = builder.heuristic(long);
+    assert.ok(guessed && guessed.action === 'say', 'heuristic missed the long request');
+    assert.ok(builder.safeName(null, null, long).length <= 20);
+  });
+
+  check('AI answers use the normal font size', () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(ROOT, 'src', 'commands', 'util', 'ai.js'), 'utf8');
+    assert.ok(!/size: 'large'/.test(source), 'ai.js still enlarges the body');
+    const payload = JSON.parse(JSON.stringify(cards.card({ tone: 'info', title: 'MAX AI', body: 'line one' })));
+    const texts = payload.components[0].components.filter((c) => c.type === 10).map((c) => c.content);
+    assert.ok(!texts.some((t) => t.startsWith('### ')), 'body should not be heading-sized');
   });
 
   check('persona is savage but bounded', () => {

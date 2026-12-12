@@ -262,10 +262,21 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'list_channels', description: 'List channels in the current Discord server.', parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 25 } }, additionalProperties: false } } },
   { type: 'function', function: { name: 'list_roles', description: 'List roles in the current Discord server.', parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 25 } }, additionalProperties: false } } },
   { type: 'function', function: { name: 'get_recent_mod_cases', description: 'Read recent moderation case records from the current server.', parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 20 } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'read_recent_channel_messages', description: 'Read up to 20 recent messages from the current channel only, so you can understand the public conversation. Never read other channels or private DMs.', parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 20 } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'get_member_info', description: 'Read basic public profile and role information for a member in this server. Use a Discord user ID; omit it to inspect the requesting member.', parameters: { type: 'object', properties: { user_id: { type: 'string', minLength: 17, maxLength: 20 } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'list_server_emojis', description: 'List the server emoji names and MAX uploaded emoji count.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
+  { type: 'function', function: { name: 'fetch_public_url', description: 'Fetch and summarize a public HTTPS webpage. Read-only; private, local and metadata addresses are blocked. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { url: { type: 'string', minLength: 8, maxLength: 500 } }, required: ['url'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'lookup_dns', description: 'Resolve public DNS A/AAAA records for a hostname. Does not scan ports. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { host: { type: 'string', minLength: 3, maxLength: 253 } }, required: ['host'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'github_repo', description: 'Read public GitHub repository metadata such as stars, language and default branch. Read-only. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { repository: { type: 'string', minLength: 3, maxLength: 200 } }, required: ['repository'], additionalProperties: false } } },
   { type: 'function', function: { name: 'search_web', description: 'Search the web for current information. Returns real search results when a provider is configured.', parameters: { type: 'object', properties: { query: { type: 'string', minLength: 2, maxLength: 300 } }, required: ['query'], additionalProperties: false } } },
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
 ];
+
+function externalToolsAllowed(ctx) {
+  const permissions = ctx.memberPermissions || ctx.member?.permissions;
+  return owners.isOwner(ctx.author?.id) || Boolean(permissions?.has?.('ManageGuild'));
+}
 
 async function runAiTool(name, args, ctx) {
   const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
@@ -280,6 +291,54 @@ async function runAiTool(name, args, ctx) {
       return ctx.guild ? { ok: true, data: ops.roles(ctx.guild, Math.max(1, Math.min(25, Number(input.limit) || 20))) } : { ok: false, error: 'This request is not inside a server.' };
     case 'get_recent_mod_cases':
       return ctx.guild ? { ok: true, data: ops.cases(ctx.guild, Math.max(1, Math.min(20, Number(input.limit) || 5))) } : { ok: false, error: 'This request is not inside a server.' };
+    case 'read_recent_channel_messages': {
+      if (!ctx.channel?.messages?.fetch) return { ok: false, error: 'The current channel cannot provide message history.' };
+      const me = ctx.guild?.members?.me || (ctx.guild?.members?.fetchMe ? await ctx.guild.members.fetchMe().catch(() => null) : null);
+      const channelPermissions = me ? ctx.channel.permissionsFor?.(me) : null;
+      if (channelPermissions && (!channelPermissions.has('ViewChannel') || !channelPermissions.has('ReadMessageHistory'))) {
+        return { ok: false, error: 'MAX needs ViewChannel and ReadMessageHistory in this channel.' };
+      }
+      try {
+        const fetched = await ctx.channel.messages.fetch({ limit: Math.max(1, Math.min(20, Number(input.limit) || 10)) });
+        const messages = [...fetched.values()].reverse().map((message) => ({
+          author: String(message.author?.username || message.author?.tag || 'Member').slice(0, 80),
+          content: String(message.content || '').slice(0, 600),
+          timestamp: message.createdAt?.toISOString?.() || null,
+        }));
+        return { ok: true, channel: ctx.channel.name || ctx.channel.id, messages };
+      } catch (error) {
+        return { ok: false, error: `Could not read channel history: ${String(error?.message || error).slice(0, 180)}` };
+      }
+    }
+    case 'get_member_info': {
+      if (!ctx.guild) return { ok: false, error: 'Member lookup requires a server.' };
+      const id = String(input.user_id || ctx.author?.id || '').trim();
+      if (!/^\\d{17,20}$/.test(id)) return { ok: false, error: 'Provide a valid Discord user ID.' };
+      const member = await ctx.guild.members.fetch(id).catch(() => null);
+      if (!member) return { ok: false, error: 'That member was not found in this server.' };
+      return { ok: true, data: ops.memberInfo(ctx.client, ctx.guild, id) };
+    }
+    case 'list_server_emojis':
+      return ctx.guild ? { ok: true, data: ops.run('emojis', { client: ctx.client, guild: ctx.guild }) } : { ok: false, error: 'This request is not inside a server.' };
+    case 'fetch_public_url': {
+      if (!externalToolsAllowed(ctx)) return { ok: false, error: 'Public URL fetch is limited to server managers or the bot owner.' };
+      const result = await tools.httpGet(String(input.url || '').trim());
+      return result.ok
+        ? { ok: true, status: result.status, url: result.url, contentType: result.contentType, truncated: Boolean(result.truncated), text: String(result.text || '').slice(0, 3500) }
+        : { ok: false, error: result.reason || 'Public URL fetch failed.' };
+    }
+    case 'lookup_dns': {
+      if (!externalToolsAllowed(ctx)) return { ok: false, error: 'DNS lookup is limited to server managers or the bot owner.' };
+      const result = await tools.dnsLookup(String(input.host || '').trim());
+      if (!result.ok) return { ok: false, error: result.reason || 'DNS lookup failed.' };
+      if (result.addresses.some((address) => tools.isPrivateAddress(address))) return { ok: false, error: 'Private or special-use DNS results are blocked.' };
+      return { ok: true, host: result.host, addresses: result.addresses };
+    }
+    case 'github_repo': {
+      if (!externalToolsAllowed(ctx)) return { ok: false, error: 'GitHub lookup is limited to server managers or the bot owner.' };
+      const result = await tools.githubRepo(String(input.repository || '').trim());
+      return result.ok ? { ok: true, repository: result } : { ok: false, error: result.reason || 'GitHub lookup failed.' };
+    }
     case 'search_web': {
       const query = String(input.query || '').trim().slice(0, 300);
       if (!query) return { ok: false, error: 'A search query is required.' };

@@ -8,6 +8,8 @@ const threads = require('../../lib/ai-threads');
 const ops = require('../../lib/ops');
 const builder = require('../../lib/command-builder');
 const actions = require('../../lib/actions');
+const pyterm = require('../../lib/pyterm');
+const repoWriter = require('../../lib/repo-writer');
 const tools = require('../../lib/tools');
 const owners = require('../../lib/owners');
 
@@ -53,6 +55,8 @@ function wantsLimit(text) {
 /** Fast path: obvious build/list/delete requests skip the classifier round-trip. */
 function quickIntent(text) {
   const t = String(text || '').toLowerCase();
+  if (/github|repo/.test(t) && /(file|code|script).*(banao|bana|create|likho|push|likh)|(banao|likho|push).*(file|code|script)/.test(t)) return { intent: 'repo' };
+  if (/^(calc|hash|b64|json|uuid|rand|stats)\b/.test(t) || /\bterminal\b|run command/.test(t)) return { intent: 'terminal' };
   if (/channel|role|slowmode|nickname/.test(t) && ACTION_VERBS.test(t)) return { intent: 'act' };
   if (/(bhej|bhejo|send|post)\b/.test(t) && /channel|me\b/.test(t)) return { intent: 'act' };
   if (/^list\b|kitni command|commands? (list|dikhao)|custom commands? dikhao/.test(t)) return { intent: 'list' };
@@ -204,6 +208,46 @@ module.exports = {
     if (intent.intent !== 'chat') {
       if (!ctx.guild) return ctx.reply(err('Server only', 'Custom commands sirf server me ban sakte hain.'));
       const allowed = ctx.member?.permissions?.has?.('ManageGuild') || owners.isOwner(ctx.author.id);
+      if (intent.intent === 'terminal') {
+        const raw = prompt.replace(/^.*?\b(calc|hash|b64|json|uuid|rand|stats|terminal|sandbox|run command)\b\s*/i, '').trim()
+          || prompt.replace(/^.*?\b(calc|hash|b64|json|uuid|rand|stats)\b\s*/i, '').trim();
+        const cmd = /^.*?\b(calc|hash|b64|json|uuid|rand|stats)\b/i.exec(prompt)?.[1] || (raw.split(/\s+/)[0] || 'help');
+        const out = await pyterm.run(`${cmd} ${raw}`.trim());
+        return ctx.reply(
+          out.ok
+            ? card({ tone: 'ok', emojiKey: 'max_dev', title: 'Sandbox', body: `\`\`\`\n${out.output}\n\`\`\``, footer: `${out.via} • allowlist: ${pyterm.COMMANDS.join(', ')}` })
+            : card({ tone: 'warn', emojiKey: 'max_dev', title: 'Sandbox refused', body: out.message || out.output || out.reason, footer: `Allowed: ${pyterm.COMMANDS.join(', ')}` }),
+        );
+      }
+
+      if (intent.intent === 'repo') {
+        if (!repoWriter.configured()) {
+          return ctx.reply(warn('GitHub write off', 'Panel me `GITHUB_TOKEN` (fine-grained, Contents: read+write) aur `GITHUB_REPO=owner/name` daalo, phir restart.', {
+            fields: [{ name: 'Likh sakta hoon', value: repoWriter.ALLOWED_PREFIXES.join(', ') }],
+          }));
+        }
+        const pathMatch = prompt.match(/([\w./-]+\.(py|js|md|json|txt|yml))/i);
+        const filePath = pathMatch ? pathMatch[1].replace(/^\/+/, '') : null;
+        if (!filePath) {
+          return ctx.reply(err('Path batao', 'Jaise: `!ai github pe file banao sandbox/demo.py jo print(1) kare`', {
+            fields: [{ name: 'Allowed prefixes', value: repoWriter.ALLOWED_PREFIXES.join(', ') }],
+          }));
+        }
+        const code = await aiLib.ask({
+          prompt: `Write ONLY the file body for ${filePath}. Request: ${prompt}`,
+          system: 'Return raw file content only — no markdown fences, no explanation.',
+          maxTokens: 900,
+          temperature: 0.2,
+        });
+        if (!code.ok) return ctx.reply(err('Code generate nahi hua', aiLib.explain(code)));
+        const written = await repoWriter.writeFile({ path: filePath, content: code.text, message: `feat: ${filePath} (MAX AI)` });
+        return ctx.reply(
+          written.ok
+            ? ok('GitHub pe push ho gaya', `\`${written.path}\` → commit ${written.commit}`, { emojiKey: 'max_dev', fields: [{ name: 'File', value: written.url || written.path }] })
+            : err('Push fail', written.message || written.reason),
+        );
+      }
+
       if (intent.intent === 'act') {
         const plan = await planAction(prompt);
         if (!plan) {
@@ -416,6 +460,7 @@ module.exports = {
   classify,
   fallbackAction,
   planAction,
+  terminal: (raw) => pyterm.run(raw),
   CAPABILITIES,
   wantsLimit,
   wantsWeb,

@@ -2,16 +2,22 @@
 
 const { card, cut } = require('../../lib/cards');
 const { formatDuration } = require('../../lib/duration');
-const { emoji } = require('../../config/emojis');
-const { VIEWS, CATEGORY_LABELS, PER_PAGE, navRow, renderHome, renderList } = require('../../lib/help-view');
+const { pageRow, slicePage, pageCount } = require('../../lib/pagination');
 
+const PER_PAGE = 8;
 const PREFIX = 'help';
 
 const CATEGORIES = [
   { name: 'Moderation', value: 'moderation' },
-  { name: 'Setup', value: 'config' },
-  { name: 'Utility', value: 'util' },
+  { name: 'Configuration', value: 'config' },
+  { name: 'Utilities', value: 'util' },
 ];
+
+const CATEGORY_LABELS = {
+  moderation: 'Moderation',
+  config: 'Configuration',
+  util: 'Utilities',
+};
 
 /** All commands, filtered by category and/or a search query. */
 function collect(commands, { category = null, query = null } = {}) {
@@ -29,28 +35,44 @@ function collect(commands, { category = null, query = null } = {}) {
   return list.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The paginated list view (also used by the page buttons). */
-function renderPage({ commands, page = 1, category = null, query = null, ownerId, prefix = process.env.PREFIX || '!' }) {
-  return renderList({ commands, page, category, query, ownerId, prefix });
-}
+/** One page of the command list, with buttons. */
+function renderPage({ commands, page = 1, category = null, query = null, ownerId, prefix = '/' }) {
+  const list = collect(commands, { category, query });
+  const { page: current, items } = slicePage(list, page, PER_PAGE);
+  const total = pageCount(list.length, PER_PAGE);
 
-/** One command in detail, with the same icon language as the rest of MAX. */
-function renderCommand({ command, client, prefix }) {
-  const aliases = (command.aliases || []).map((alias) => `\`${alias}\``).join(', ') || 'none';
-  const isSlash = command.slashEnabled !== false;
+  if (!list.length) {
+    return card({
+      tone: 'error',
+      title: 'Nothing found',
+      body: query ? `No command matches \`${cut(query, 40)}\`.` : 'No commands in that category.',
+      footer: 'Try /help without filters.',
+    });
+  }
+
+  const lines = items.map((command) => {
+    const slash = command.slashEnabled !== false ? `\`${prefix}${command.name}\`` : `\`${prefix}${command.name}\`  *prefix-only*`;
+    return `${slash} — ${command.description}`;
+  });
+
+  const stats = commands.size;
+  const slash = [...commands.values()].filter((command) => command.slashEnabled !== false).length;
+  const title = category ? `Commands — ${CATEGORY_LABELS[category] || category}` : query ? `Search — ${cut(query, 30)}` : 'MAX commands';
+
   return card({
     tone: 'info',
-    toneIcon: false,
-    title: `${emoji(command.category === 'moderation' ? 'shield' : command.category === 'config' ? 'wrench' : 'code')} ${isSlash ? '/' : prefix}${command.name}`,
-    body: command.description || 'No description',
-    fields: [
-      { name: `${emoji('arrow')} Usage`, value: `\`${isSlash ? '/' : prefix}${command.name}${command.usage ? ` ${command.usage}` : ''}\`` },
-      { name: `${emoji('link')} Aliases`, value: aliases },
-      { name: `${emoji('tag')} Category`, value: CATEGORY_LABELS[command.category] || command.category || 'util' },
-      { name: `${emoji('shield')} Server only`, value: command.guildOnly ? 'yes' : 'no' },
-      { name: `${emoji('check')} Slash command`, value: isSlash ? 'yes' : 'no — prefix only' },
-    ],
-    footer: `${client.commands.size} commands loaded · uptime ${formatDuration(client.uptime || 0)}`,
+    title,
+    body: lines.join('\n'),
+    emojiKey: 'max_case',
+    footer: `${list.length} match${list.length === 1 ? '' : 'es'} • page ${current}/${total} • ${stats} commands (${slash} slash, ${stats - slash} prefix-only)`,
+    // The category rides in the button prefix so no server-side state is needed.
+    actions: pageRow({
+      prefix: category ? `${PREFIX}_${category}` : PREFIX,
+      page: current,
+      total: list.length,
+      perPage: PER_PAGE,
+      ownerId,
+    }),
   });
 }
 
@@ -73,71 +95,54 @@ module.exports = {
     const wanted = (ctx.string(0) || '').toLowerCase().replace(/^[!/]/, '');
     const category = (ctx.string(1) || '').toLowerCase() || null;
     const page = ctx.int(2, 1) || 1;
-    const prefix = process.env.PREFIX || '!';
-
-    // A category name as the first argument (`/help setup`, `/help utility`) opens that list.
-    const asCategory = VIEWS.find(
-      (view) =>
-        view.value === wanted ||
-        view.category === wanted ||
-        String(CATEGORY_LABELS[view.category] || '').toLowerCase() === wanted,
-    );
-    if (asCategory && asCategory.value !== 'home') {
-      return ctx.reply(
-        renderPage({ commands: ctx.client.commands, page, category: asCategory.category, ownerId: ctx.author.id, prefix }),
-      );
-    }
 
     if (wanted) {
       const command = ctx.client.commands.get(wanted) || ctx.client.commands.get(ctx.client.aliases.get(wanted));
-      if (command) return ctx.reply(renderCommand({ command, client: ctx.client, prefix }));
+      if (command) {
+        const aliases = (command.aliases || []).map((alias) => `\`${alias}\``).join(', ') || 'none';
+        return ctx.reply(
+          card({
+            tone: 'info',
+            title: `/${command.name}`,
+            body: command.description || 'No description',
+            fields: [
+              { name: 'Usage', value: `\`${command.slashEnabled === false ? (process.env.PREFIX || '!') : '/'}${command.name}${command.usage ? ` ${command.usage}` : ''}\`` },
+              { name: 'Aliases', value: aliases },
+              { name: 'Category', value: CATEGORY_LABELS[command.category] || command.category || 'util' },
+              { name: 'Server only', value: command.guildOnly ? 'yes' : 'no' },
+              { name: 'Slash command', value: command.slashEnabled === false ? 'no — prefix only (Discord allows 100 slash commands)' : 'yes' },
+            ],
+            footer: `${ctx.client.commands.size} commands loaded • uptime ${formatDuration(ctx.client.uptime || 0)}`,
+          }),
+        );
+      }
       // Not an exact command: treat it as a search.
-      return ctx.reply(renderPage({ commands: ctx.client.commands, page: 1, query: wanted, ownerId: ctx.author.id, prefix }));
+      return ctx.reply(renderPage({ commands: ctx.client.commands, page: 1, query: wanted, ownerId: ctx.author.id }));
     }
 
-    // Category named directly in the second argument (`/help 1 moderation`).
-    const named = VIEWS.find((view) => view.value === category || view.category === category);
-    if (named) {
-      if (named.value === 'home') return ctx.reply(renderHome({ commands: ctx.client.commands, ownerId: ctx.author.id }));
-      return ctx.reply(
-        renderPage({ commands: ctx.client.commands, page, category: named.category, ownerId: ctx.author.id, prefix }),
-      );
-    }
-
-    // A page number on its own (`/help 3`) still browses the full list.
-    if (page > 1) {
-      return ctx.reply(renderPage({ commands: ctx.client.commands, page, ownerId: ctx.author.id, prefix }));
-    }
-
-    return ctx.reply(renderHome({ commands: ctx.client.commands, ownerId: ctx.author.id }));
+    return ctx.reply(
+      renderPage({
+        commands: ctx.client.commands,
+        page,
+        category: CATEGORIES.some((entry) => entry.value === category) ? category : null,
+        ownerId: ctx.author.id,
+      }),
+    );
   },
 
-  /**
-   * Button handler. `help_nav_<view>:<owner>:<page>` = category buttons (Home opens the
-   * dashboard, a category opens its list), `help_page_<category|all>:<owner>:<page>` = pager,
-   * and a bare `help:` keeps browsing the full list.
-   */
+  /** Button handler: `help:<owner>:<page>` or `help_<category>:<owner>:<page>`. */
   async handlePage(ctx, targetUser, meta = {}) {
     const prefix = meta.prefix || PREFIX;
-    const name = (/^help_(?:nav|page)_([a-z]+)$/.exec(prefix) || [])[1] || null;
-
-    if (name === 'home') {
-      return renderHome({ commands: ctx.client.commands, ownerId: ctx.author.id });
-    }
-
-    const view = VIEWS.find((entry) => entry.value === name || entry.category === name);
+    const category = prefix.startsWith(`${PREFIX}_`) ? prefix.slice(PREFIX.length + 1) : null;
     return renderPage({
       commands: ctx.client.commands,
       page: ctx.page,
-      category: view?.category || null,
+      category: CATEGORIES.some((entry) => entry.value === category) ? category : null,
       ownerId: ctx.author.id,
-      prefix: process.env.PREFIX || '!',
     });
   },
 
   renderPage,
-  renderHome,
-  renderCommand,
   collect,
   PER_PAGE,
   PREFIX,

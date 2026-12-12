@@ -4,6 +4,7 @@ const { runCommand } = require('../lib/runner');
 const automod = require('../handlers/automod');
 const noprefix = require('../lib/noprefix');
 const customCommands = require('../lib/custom-commands');
+const aiReply = require('../lib/ai-reply');
 const { createContext } = require('../lib/context');
 const { parseArgs } = require('../lib/args');
 
@@ -39,6 +40,9 @@ module.exports = {
     await automod.handleMessage(client, message).catch((error) => {
       console.error(`[automod] ${error.stack || error}`);
     });
+
+    // A reply to an AI answer continues that conversation.
+    if (await aiReply.handle(client, message)) return;
 
     const prefix = prefixFor();
     let parsed = parseCommand(message.content, client, prefix);

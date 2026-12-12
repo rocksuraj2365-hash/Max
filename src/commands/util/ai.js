@@ -47,6 +47,7 @@ module.exports = {
         { name: 'ask', value: 'ask' },
         { name: 'status', value: 'status' },
         { name: 'reset', value: 'reset' },
+        { name: 'models', value: 'models' },
       ],
     },
     { type: 'string', name: 'prompt', description: 'Your question', required: false, maxLength: 2000 },
@@ -54,7 +55,7 @@ module.exports = {
 
   async execute(ctx) {
     const first = (ctx.string(0) || '').toLowerCase();
-    const action = ['ask', 'status', 'reset'].includes(first) ? first : 'ask';
+    const action = ['ask', 'status', 'reset', 'models'].includes(first) ? first : 'ask';
     const prompt = action === 'ask' ? (action === first ? ctx.rest(1) : ctx.rest(0)) : '';
 
     if (action === 'status') {
@@ -72,6 +73,25 @@ module.exports = {
             { name: 'Chat memory', value: `${(history.get(`${ctx.guildId}:${ctx.author.id}`) || []).length} turns` },
           ],
           footer: 'Groq keys (gsk_…) are detected automatically; any OpenAI-compatible endpoint works',
+        }),
+      );
+    }
+
+    if (action === 'models') {
+      await ctx.defer(true);
+      const list = await aiLib.listModels();
+      if (!list.ok) return ctx.reply(err('Could not list models', aiLib.explain({ reason: list.reason })));
+      const usable = list.ids.filter((id) => !/whisper|tts|orpheus|guard|allam/i.test(id));
+      return ctx.reply(
+        card({
+          tone: 'info',
+          title: 'Models your key can use',
+          body: usable.length ? usable.map((id) => `\`${id}\``).join('\n') : 'None — check the key.',
+          fields: [
+            { name: 'Trying in order', value: aiLib.config().models.map((id) => `\`${id}\``).join(' → ') },
+            { name: 'Audio / other', value: list.ids.filter((id) => !usable.includes(id)).join(', ') || 'none' },
+          ],
+          footer: 'Set AI_MODEL to force one',
         }),
       );
     }

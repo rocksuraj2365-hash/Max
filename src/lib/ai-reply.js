@@ -33,7 +33,7 @@ async function handle(client, message) {
         emojiKey: 'max_ai',
         title: 'MAX AI',
         body: cut(result.text, 3200),
-        footer: `${result.model} • reply karke aage baat karo`,
+        footer: 'Max AI • Developed By @notmaxxz • reply karke aage baat karo',
       }),
     )
     .catch(() => null);

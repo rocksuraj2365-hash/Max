@@ -104,7 +104,7 @@ async function handle(client, message) {
   trimMap(userLastReply);
   const commandTools = aiTools();
   const toolCtx = toolContext(client, message);
-  const requiresDiscordAction = /(?:create|make|banao|bana\\s*do).{0,35}\\b(channel|role)\\b|\\b(channel|role)\\b.{0,35}(?:create|make|banao|bana\\s*do)|\\bslowmode\\b|\\b(send|post|bhej|bhejo)\\b.{0,50}\\b(channel|message)\\b/i.test(message.content);
+  const requiresDiscordAction = /(?:create|make|banao|bana\s*do).{0,35}\b(channel|role)\b|\b(channel|role)\b.{0,35}(?:create|make|banao|bana\s*do)|\bslowmode\b|\b(send|post|bhej|bhejo)\b.{0,50}\b(channel|message)\b/i.test(message.content);
   const result = await aiLib.ask({
     prompt: `In #${message.channel.name || 'this-channel'}, ${message.author.username || message.author.tag} said: ${message.content.slice(0, 1600)}. If this is an explicit request to perform a supported Discord action, call the matching function tool and wait for its real result. Do not merely describe or simulate the action.`,
     history: prior,

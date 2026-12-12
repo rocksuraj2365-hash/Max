@@ -292,6 +292,7 @@ async function runAiTool(name, args, ctx) {
     case 'get_recent_mod_cases':
       return ctx.guild ? { ok: true, data: ops.cases(ctx.guild, Math.max(1, Math.min(20, Number(input.limit) || 5))) } : { ok: false, error: 'This request is not inside a server.' };
     case 'read_recent_channel_messages': {
+      if (!ctx.guild) return { ok: false, error: 'Recent message reading is available only in the current server channel, not in DMs.' };
       if (!ctx.channel?.messages?.fetch) return { ok: false, error: 'The current channel cannot provide message history.' };
       const me = ctx.guild?.members?.me || (ctx.guild?.members?.fetchMe ? await ctx.guild.members.fetchMe().catch(() => null) : null);
       const channelPermissions = me ? ctx.channel.permissionsFor?.(me) : null;

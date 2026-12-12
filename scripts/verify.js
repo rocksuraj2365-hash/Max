@@ -529,6 +529,41 @@ async function main() {
     assert.match(command.description, /ID/i);
   });
 
+  check('AI is one entry point: !ai <prompt> only', () => {
+    const command = commands.get('ai');
+    assert.strictEqual(command.options.length, 1, 'ai should expose exactly one option');
+    assert.strictEqual(command.options[0].name, 'prompt');
+    assert.strictEqual(command.options[0].required, true);
+    assert.ok(!(command.options || []).some((option) => option.choices), 'no action choices');
+    assert.strictEqual(command.wantsWeb('search karo discord automod'), true);
+    assert.strictEqual(command.wantsWeb('hello bhai'), false);
+    assert.strictEqual(command.wantsStatus('status'), true);
+    assert.strictEqual(command.wantsReset('reset'), true);
+  });
+
+  check('AI reply threads persist and expire', () => {
+    const threads = require('../src/lib/ai-threads');
+    const id = '111111111111111111';
+    threads.remember(id, { userId: '222222222222222222', history: [{ role: 'user', content: 'hi' }], model: 'm' });
+    const entry = threads.get(id);
+    assert.ok(entry, 'thread not stored');
+    assert.strictEqual(entry.userId, '222222222222222222');
+    assert.strictEqual(entry.history.length, 1);
+    assert.strictEqual(threads.forget(id), true);
+    assert.strictEqual(threads.get(id), null);
+
+    const old = threads.prune({ a: { at: Date.now() - threads.TTL_MS - 1000 }, b: { at: Date.now() } });
+    assert.deepStrictEqual(Object.keys(old), ['b']);
+  });
+
+  await checkAsync('a reply to an AI message is handled, a normal message is not', async () => {
+    const aiReply = require('../src/lib/ai-reply');
+    const plain = { content: 'hello', author: { id: '1', bot: false }, reference: null };
+    assert.strictEqual(await aiReply.handle({}, plain), false);
+    const notThread = { content: 'hello', author: { id: '1', bot: false }, reference: { messageId: '999999999999999999' } };
+    assert.strictEqual(await aiReply.handle({}, notThread), false);
+  });
+
   check('AI client reports unconfigured state instead of throwing', async () => {
     const ai = require('../src/lib/ai');
     const saved = process.env.AI_API_KEY;

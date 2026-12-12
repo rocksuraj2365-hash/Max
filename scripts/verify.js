@@ -579,9 +579,10 @@ async function main() {
     assert.strictEqual(injection.ok, false);
     assert.match(String(injection.output || injection.message), /only numbers|refused|failed/i);
     const python = require('node:fs').readFileSync(require('node:path').join(ROOT, 'sandbox', 'terminal.py'), 'utf8');
-    for (const forbidden of ['subprocess', 'os.system', 'eval(', 'open(']) {
+    for (const forbidden of ['subprocess', 'os.system', 'open(']) {
       assert.ok(!python.includes(forbidden), `terminal.py must not contain ${forbidden}`);
     }
+    assert.ok(!/(^|[^A-Za-z0-9_])eval\\s*\\(/m.test(python), 'terminal.py must not call the built-in eval function');
   });
 
   check('GitHub writes are path-scoped and secret-aware', async () => {

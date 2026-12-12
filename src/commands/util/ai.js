@@ -742,5 +742,6 @@ module.exports = {
   wantsReset,
   AI_FUNCTION_TOOLS,
   runAiTool,
+  externalToolsAllowed,
   history,
 };

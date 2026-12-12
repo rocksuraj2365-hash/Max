@@ -11,7 +11,7 @@ module.exports = {
   name: 'warn',
   description: 'Warn a member and keep a permanent record',
   category: 'moderation',
-  aliases: ['w'],
+  aliases: ['w', 'wa'],
   usage: '<user> <reason>',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ModerateMembers],

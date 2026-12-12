@@ -66,66 +66,125 @@ function clampPrompt(text) {
   return String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_PROMPT);
 }
 
-async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800 } = {}) {
-  const { key, base, model } = config();
+async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800, tools = [], executeTool = null, maxToolCalls = 4 } = {}) {
+  const { key, base } = config();
   if (!key) return { ok: false, reason: 'missing-key' };
   const clean = clampPrompt(prompt);
   if (!clean) return { ok: false, reason: 'empty-prompt' };
 
-  const messages = [
+  const baseMessages = [
     { role: 'system', content: system },
-    ...history.slice(-6).map((entry) => ({ role: entry.role, content: clampPrompt(entry.content) })),
+    ...history.slice(-8).map((entry) => ({ role: entry.role, content: clampPrompt(entry.content) })),
     { role: 'user', content: clean },
   ];
-
   const { models } = config();
   let lastFailure = { ok: false, reason: 'network' };
+  const canUseTools = Array.isArray(tools) && tools.length > 0 && typeof executeTool === 'function';
+  const maxCalls = Math.max(0, Math.min(6, Number(maxToolCalls) || 0));
 
   for (const model of models) {
-    let res;
-    try {
-      res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch (error) {
-      const timedOut = error?.name === 'TimeoutError' || /timeout/i.test(String(error?.message));
-      lastFailure = { ok: false, reason: timedOut ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 300), model };
-      continue;
-    }
+    const messages = baseMessages.slice();
+    let executedTools = 0;
+    let finished = false;
 
-    if (!res.ok) {
-      let detail = '';
-      try {
-        const body = await res.json();
-        detail = body?.error?.message || JSON.stringify(body).slice(0, 300);
-      } catch {
-        detail = (await res.text().catch(() => '')).slice(0, 300);
+    for (let round = 0; round <= maxCalls; round += 1) {
+      const body = { model, messages, temperature, max_tokens: maxTokens };
+      if (canUseTools && round < maxCalls) {
+        body.tools = tools;
+        body.tool_choice = 'auto';
       }
-      const modelProblem = /model|decommission|does not exist|not found|not supported/i.test(detail) && (res.status === 400 || res.status === 404);
-      lastFailure = { ok: false, reason: `http-${res.status}`, detail, model };
-      if (modelProblem) continue; // try the next model in the chain
-      return lastFailure;
+
+      let res;
+      try {
+        res = await fetch(base + '/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch (error) {
+        const timedOut = error?.name === 'TimeoutError' || /timeout/i.test(String(error?.message));
+        lastFailure = { ok: false, reason: timedOut ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 300), model };
+        if (executedTools) return lastFailure;
+        break;
+      }
+
+      if (!res.ok) {
+        let detail = '';
+        try {
+          const responseBody = await res.json();
+          detail = responseBody?.error?.message || JSON.stringify(responseBody).slice(0, 300);
+        } catch {
+          detail = (await res.text().catch(() => '')).slice(0, 300);
+        }
+        const modelProblem = /model|decommission|does not exist|not found|not supported/i.test(detail) && (res.status === 400 || res.status === 404);
+        lastFailure = { ok: false, reason: 'http-' + res.status, detail, model };
+        if (modelProblem && !executedTools) break;
+        return lastFailure;
+      }
+
+      let payload;
+      try {
+        payload = await res.json();
+      } catch {
+        lastFailure = { ok: false, reason: 'bad-json', model };
+        if (executedTools) return lastFailure;
+        break;
+      }
+
+      const message = payload?.choices?.[0]?.message || {};
+      const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+      if (calls.length && canUseTools && round < maxCalls) {
+        // Keep the exact assistant tool-call envelope so the provider can match results.
+        messages.push(message);
+        for (const call of calls) {
+          if (executedTools >= maxCalls) {
+            messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ok: false, error: 'Tool-call limit reached for this turn.' }) });
+            continue;
+          }
+          const name = call?.function?.name;
+          let args = {};
+          try {
+            args = JSON.parse(call?.function?.arguments || '{}');
+          } catch {
+            args = null;
+          }
+          let result;
+          if (!name || !args || typeof args !== 'object' || Array.isArray(args)) {
+            result = { ok: false, error: 'Invalid tool name or JSON arguments.' };
+          } else {
+            try {
+              result = await executeTool(name, args);
+            } catch (error) {
+              result = { ok: false, error: String(error?.message || error).slice(0, 240) };
+            }
+          }
+          executedTools += 1;
+          messages.push({
+            role: 'tool',
+            tool_call_id: call.id || ('max-tool-' + executedTools),
+            content: JSON.stringify(result ?? { ok: false, error: 'Tool returned no result.' }).slice(0, 5000),
+          });
+        }
+        continue;
+      }
+
+      const textValue = typeof message.content === 'string'
+        ? message.content
+        : Array.isArray(message.content)
+          ? message.content.map((part) => part?.text || '').join('\\n')
+          : '';
+      const answer = textValue || message.reasoning;
+      if (!answer || typeof answer !== 'string') {
+        lastFailure = { ok: false, reason: 'empty-answer', model };
+        if (executedTools) return lastFailure;
+        break;
+      }
+      finished = true;
+      return { ok: true, text: answer.trim(), model: payload.model || model, toolsUsed: executedTools };
     }
 
-    let payload;
-    try {
-      payload = await res.json();
-    } catch {
-      lastFailure = { ok: false, reason: 'bad-json', model };
-      continue;
-    }
-
-    // Reasoning models (gpt-oss on Groq) can return content:"" with the text in `reasoning`.
-    const message = payload?.choices?.[0]?.message || {};
-    const text = message.content || message.reasoning;
-    if (!text || typeof text !== 'string') {
-      lastFailure = { ok: false, reason: 'empty-answer', model };
-      continue;
-    }
-    return { ok: true, text: text.trim(), model: payload.model || model };
+    if (finished) break;
   }
 
   return lastFailure;

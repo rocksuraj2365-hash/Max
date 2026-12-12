@@ -313,7 +313,7 @@ async function runAiTool(name, args, ctx) {
     case 'get_member_info': {
       if (!ctx.guild) return { ok: false, error: 'Member lookup requires a server.' };
       const id = String(input.user_id || ctx.author?.id || '').trim();
-      if (!/^\\d{17,20}$/.test(id)) return { ok: false, error: 'Provide a valid Discord user ID.' };
+      if (!/^\d{17,20}$/.test(id)) return { ok: false, error: 'Provide a valid Discord user ID.' };
       const member = await ctx.guild.members.fetch(id).catch(() => null);
       if (!member) return { ok: false, error: 'That member was not found in this server.' };
       return { ok: true, data: ops.memberInfo(ctx.client, ctx.guild, id) };

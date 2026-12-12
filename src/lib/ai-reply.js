@@ -23,7 +23,10 @@ function trimMap(map, max = MAX_CHANNELS) {
 function isCommand(message, client) {
   const content = String(message.content || '').trim();
   const prefix = process.env.PREFIX || '!';
-  return Boolean(content && (content.startsWith(prefix) || new RegExp(`^<@!?\\d+>\\s*`).test(content)));
+  if (!content) return false;
+  if (content.startsWith(prefix) || new RegExp(`^<@!?\\d+>\\s*`).test(content)) return true;
+  const first = content.split(/\\s+/, 1)[0].toLowerCase();
+  return Boolean(client?.commands?.has?.(first) || client?.aliases?.has?.(first));
 }
 
 function channelChatEnabled(message) {

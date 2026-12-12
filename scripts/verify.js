@@ -466,7 +466,7 @@ async function main() {
     assert.strictEqual(nameForFile('My Cool Emoji (2).gif'), 'my_cool_emoji_2');
     assert.match(emojiName('a'), /^[a-z0-9_]{2,32}$/);
     const { EMOJIS } = require('../src/config/emojis');
-    for (const key of ['ok', 'info', 'mod', 'premium', 'boost', 'crown', 'note', 'case']) {
+    for (const key of ['check', 'cross', 'shield', 'wrench', 'code', 'home', 'gift', 'crown', 'padlock', 'rosette']) {
       assert.ok(EMOJIS[key], `emoji key ${key} missing`);
     }
   });
@@ -483,53 +483,51 @@ async function main() {
   const emojiLib = require('../src/config/emojis');
 
   check('falls back to Unicode when no ID is set', () => {
-    assert.strictEqual(emojiLib.emoji('ok', {}), '✅');
-    assert.strictEqual(emojiLib.emoji('ban', {}), '🔨');
+    assert.strictEqual(emojiLib.emoji('check', {}), '✅');
+    assert.strictEqual(emojiLib.emoji('hammer', {}), '🔨');
   });
 
   check('bare snowflake becomes an animated tag when the entry is animated', () => {
     assert.strictEqual(
-      emojiLib.emoji('ban', { EMOJI_BAN: '123456789012345678' }),
-      '<a:max_ban:123456789012345678>',
+      emojiLib.emoji('hammer', { EMOJI_HAMMER: '123456789012345678' }),
+      '<a:max_hammer:123456789012345678>',
     );
-    // warn defaults to static
+    // navigation icons are static: no `a:` prefix
     assert.strictEqual(
-      emojiLib.emoji('warn', { EMOJI_WARN: '123456789012345678' }),
-      '<:max_warn:123456789012345678>',
+      emojiLib.emoji('home', { EMOJI_HOME: '123456789012345678' }),
+      '<:max_home:123456789012345678>',
     );
   });
 
   check('EMOJI_<KEY>_ANIMATED overrides the default', () => {
     assert.strictEqual(
-      emojiLib.emoji('warn', { EMOJI_WARN: '123456789012345678', EMOJI_WARN_ANIMATED: '1' }),
-      '<a:max_warn:123456789012345678>',
+      emojiLib.emoji('check', { EMOJI_CHECK: '123456789012345678', EMOJI_CHECK_ANIMATED: '0' }),
+      '<:max_check:123456789012345678>',
     );
     assert.strictEqual(
-      emojiLib.emoji('ok', { EMOJI_OK: '123456789012345678', EMOJI_OK_ANIMATED: 'false' }),
-      '<:max_ok:123456789012345678>',
+      emojiLib.emoji('home', { EMOJI_HOME: '123456789012345678', EMOJI_HOME_ANIMATED: '1' }),
+      '<a:max_home:123456789012345678>',
     );
   });
 
   check('a full tag is passed through with its own name and animation', () => {
     assert.strictEqual(
-      emojiLib.emoji('ok', { EMOJI_OK: '<a:sparkle_ok:111111111111111111>' }),
+      emojiLib.emoji('check', { EMOJI_CHECK: '<a:sparkle_ok:111111111111111111>' }),
       '<a:sparkle_ok:111111111111111111>',
     );
   });
 
   check('junk IDs fall back instead of rendering a broken tag', () => {
     for (const junk of ['abc', '123', '<a:broken>', '99999999999999999999999']) {
-      assert.strictEqual(emojiLib.emoji('ok', { EMOJI_OK: junk }), '✅', `junk ${junk}`);
+      assert.strictEqual(emojiLib.emoji('check', { EMOJI_CHECK: junk }), '✅', `junk ${junk}`);
     }
   });
 
   check('card renders animated emoji from the environment', () => {
-    process.env.EMOJI_OK = '123456789012345678';
-    process.env.EMOJI_OK_ANIMATED = '1';
+    process.env.EMOJI_CHECK = '123456789012345678';
     const payload = JSON.parse(JSON.stringify(cards.ok('Done', 'It worked')));
-    assert.match(JSON.stringify(payload), /<a:max_ok:123456789012345678>/);
-    delete process.env.EMOJI_OK;
-    delete process.env.EMOJI_OK_ANIMATED;
+    assert.match(JSON.stringify(payload), /<a:max_check:123456789012345678>/);
+    delete process.env.EMOJI_CHECK;
   });
 
   check('at least 20 emoji slots, each with a name and a Unicode fallback', () => {
@@ -571,7 +569,7 @@ async function main() {
       assert.strictEqual(meta.animated, false, `nav icon ${entry.icon} must be static`);
     }
     // The signal set is the animated one.
-    for (const key of ['ok', 'ban', 'welcome', 'premium']) {
+    for (const key of ['check', 'cross', 'rosette', 'gift', 'crown', 'padlock', 'megaphone', 'hammer']) {
       assert.strictEqual(emojiLib.EMOJIS[key].animated, true, `${key} should be animated`);
     }
   });
@@ -579,18 +577,59 @@ async function main() {
   check('icons reach the cards beyond /help', () => {
     const { actionCard } = require('../src/lib/modlog');
     const banned = JSON.parse(JSON.stringify(actionCard({ action: 'Member banned', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam' })));
-    assert.match(JSON.stringify(banned), /🔨/, 'ban log entry must wear the ban icon');
+    assert.match(JSON.stringify(banned), /🔨/, 'ban log entry must wear the hammer icon');
+    const kicked = JSON.parse(JSON.stringify(actionCard({ action: 'Member kicked', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam' })));
+    assert.match(JSON.stringify(kicked), /👢/, 'kick log entry must wear the boot icon');
     const warned = JSON.parse(JSON.stringify(actionCard({ action: 'Member warned', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam', tone: 'warn' })));
-    assert.match(JSON.stringify(warned), /📝/, 'warn log entry must wear the warn icon');
-    const joined = JSON.parse(JSON.stringify(require('../src/lib/cards').ok('Member joined', 'x', { emojiKey: 'welcome' })));
-    assert.match(JSON.stringify(joined), /👋/, 'welcome card must wear the welcome icon');
+    assert.match(JSON.stringify(warned), /📣/, 'warn log entry must wear the megaphone icon');
+    const joined = JSON.parse(JSON.stringify(require('../src/lib/cards').ok('Member joined', 'x', { emojiKey: 'heart' })));
+    assert.match(JSON.stringify(joined), /💙/, 'welcome card must wear the heart icon');
+    // A moderation card wears the shield, an error the cross.
+    const shieldCard = JSON.parse(JSON.stringify(require('../src/lib/cards').mod('Lockdown', 'x')));
+    assert.match(JSON.stringify(shieldCard), /🛡/, 'mod cards must wear the shield');
+    const errorCard = JSON.parse(JSON.stringify(require('../src/lib/cards').err('Nope', 'x')));
+    assert.match(JSON.stringify(errorCard), /❌/, 'error cards must wear the cross');
   });
 
   check('audit reports which emojis are custom/animated', () => {
-    const audit = emojiLib.auditEmojiSet({ EMOJI_OK: '123456789012345678' });
-    assert.ok(audit.animated.includes('ok'));
-    assert.ok(audit.unicode.includes('warn'));
+    const audit = emojiLib.auditEmojiSet({ EMOJI_CHECK: '123456789012345678' });
+    assert.ok(audit.animated.includes('check'));
+    assert.ok(audit.unicode.includes('home'), 'home has no ID, so it must be Unicode');
     assert.strictEqual(audit.total, Object.keys(emojiLib.EMOJIS).length);
+  });
+
+  check('style gate: emoji keys are only the approved flat-geometric vocabulary', () => {
+    const keys = Object.keys(emojiLib.EMOJIS).sort();
+    assert.deepStrictEqual(keys, [...emojiLib.APPROVED].sort(), 'EMOJIS must match the APPROVED allowlist exactly');
+    const banned = /pepe|meme|anime|cry|crying|troll|waifu|kek|uwu|doge|stonks|pog/i;
+    for (const key of keys) {
+      assert.match(key, /^[a-z]{2,12}$/, `key "${key}" is not a plain semantic name`);
+      assert.ok(!banned.test(key), `key "${key}" is meme/anime vocabulary — not allowed`);
+      assert.match(emojiLib.EMOJIS[key].name, /^max_[a-z0-9_]{2,28}$/, `${key} must be uploaded as max_*`);
+    }
+    // Navigation stays static, signals stay animated.
+    for (const key of ['home', 'wrench', 'code', 'arrow', 'dot', 'search', 'tag', 'link', 'wallet']) {
+      assert.strictEqual(emojiLib.EMOJIS[key].animated, false, `nav icon ${key} must be static`);
+    }
+    for (const key of ['check', 'cross', 'rosette', 'gift', 'crown', 'padlock', 'megaphone', 'hammer', 'boot', 'clock']) {
+      assert.strictEqual(emojiLib.EMOJIS[key].animated, true, `signal icon ${key} must be animated`);
+    }
+  });
+
+  check('palette is the five approved accents from the icon pack', () => {
+    const { COLORS, ACCENTS } = require('../src/config/colors');
+    assert.deepStrictEqual([...ACCENTS].sort(), [0x5865f2, 0x2ecc71, 0xed4245, 0xf5b942, 0xf0b232].sort());
+    assert.strictEqual(COLORS.info, 0x5865f2);
+    assert.strictEqual(COLORS.mod, 0x5865f2, 'moderation uses the blurple accent');
+    assert.strictEqual(COLORS.ok, 0x2ecc71);
+    assert.strictEqual(COLORS.error, 0xed4245);
+    assert.strictEqual(COLORS.premium, 0xf5b942);
+    assert.strictEqual(COLORS.warn, 0xf0b232);
+    // Every card accent must be one of the five.
+    for (const tone of ['ok', 'error', 'warn', 'info', 'mod', 'premium']) {
+      const colour = require('../src/config/colors').toneColor(tone);
+      assert.ok(ACCENTS.includes(colour), `tone ${tone} uses a colour outside the palette`);
+    }
   });
 
   // ----------------------------------------------------------- pagination

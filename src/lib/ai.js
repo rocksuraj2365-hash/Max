@@ -16,7 +16,10 @@
 const DEFAULT_BASE = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
 const GROQ_BASE = 'https://api.groq.com/openai/v1';
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
+// Groq rotates its catalogue: these are the chat models live on a free key (Dec 2026),
+// tried in order so a decommissioned model never breaks the command.
+const GROQ_FALLBACKS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
+const GROQ_MODEL = GROQ_FALLBACKS[0];
 const MAX_PROMPT = 2000;
 const TIMEOUT_MS = 25000;
 
@@ -30,10 +33,14 @@ function config(env = process.env) {
   const groq = provider === 'groq' || (!provider && key.startsWith('gsk_'));
   const base = env.AI_BASE_URL || (groq ? GROQ_BASE : DEFAULT_BASE);
   const model = env.AI_MODEL || (groq ? GROQ_MODEL : DEFAULT_MODEL);
+  const models = [model, ...(groq ? GROQ_FALLBACKS : [])].filter(
+    (entry, index, list) => entry && list.indexOf(entry) === index,
+  );
   return {
     key,
     base: base.replace(/\/+$/, ''),
     model,
+    models,
     provider: groq ? 'groq' : provider || 'openai-compatible',
   };
 }
@@ -58,40 +65,57 @@ async function ask({ prompt, system = 'You are MAX, a concise Discord moderation
     { role: 'user', content: clean },
   ];
 
-  let res;
-  try {
-    res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch (error) {
-    const timedOut = error?.name === 'TimeoutError' || /timeout/i.test(String(error?.message));
-    return { ok: false, reason: timedOut ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 300) };
-  }
+  const { models } = config();
+  let lastFailure = { ok: false, reason: 'network' };
 
-  if (!res.ok) {
-    let detail = '';
+  for (const model of models) {
+    let res;
     try {
-      const body = await res.json();
-      detail = body?.error?.message || JSON.stringify(body).slice(0, 300);
-    } catch {
-      detail = (await res.text().catch(() => '')).slice(0, 300);
+      res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || /timeout/i.test(String(error?.message));
+      lastFailure = { ok: false, reason: timedOut ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 300), model };
+      continue;
     }
-    return { ok: false, reason: `http-${res.status}`, detail };
+
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const body = await res.json();
+        detail = body?.error?.message || JSON.stringify(body).slice(0, 300);
+      } catch {
+        detail = (await res.text().catch(() => '')).slice(0, 300);
+      }
+      const modelProblem = /model|decommission|does not exist|not found|not supported/i.test(detail) && (res.status === 400 || res.status === 404);
+      lastFailure = { ok: false, reason: `http-${res.status}`, detail, model };
+      if (modelProblem) continue; // try the next model in the chain
+      return lastFailure;
+    }
+
+    let payload;
+    try {
+      payload = await res.json();
+    } catch {
+      lastFailure = { ok: false, reason: 'bad-json', model };
+      continue;
+    }
+
+    // Reasoning models (gpt-oss on Groq) can return content:"" with the text in `reasoning`.
+    const message = payload?.choices?.[0]?.message || {};
+    const text = message.content || message.reasoning;
+    if (!text || typeof text !== 'string') {
+      lastFailure = { ok: false, reason: 'empty-answer', model };
+      continue;
+    }
+    return { ok: true, text: text.trim(), model: payload.model || model };
   }
 
-  let payload;
-  try {
-    payload = await res.json();
-  } catch {
-    return { ok: false, reason: 'bad-json' };
-  }
-
-  const text = payload?.choices?.[0]?.message?.content;
-  if (!text || typeof text !== 'string') return { ok: false, reason: 'empty-answer' };
-  return { ok: true, text: text.trim(), model: payload.model || model };
+  return lastFailure;
 }
 
 /** Human message for each failure reason. */
@@ -120,8 +144,28 @@ function explain(result) {
   }
 }
 
+/** List the models this key can actually use (Groq/OpenAI-compatible `/models`). */
+async function listModels({ token = process.env.AI_API_KEY } = {}) {
+  const { base } = config();
+  if (!token) return { ok: false, reason: 'missing-key' };
+  try {
+    const res = await fetch(`${base}/models`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return { ok: false, reason: `http-${res.status}` };
+    const body = await res.json();
+    const ids = (body?.data || []).map((entry) => entry.id).filter(Boolean).sort();
+    return { ok: true, ids };
+  } catch (error) {
+    return { ok: false, reason: /timeout/i.test(String(error?.message)) ? 'timeout' : 'network' };
+  }
+}
+
 module.exports = {
   ask,
+  listModels,
+  modelChain: (env) => config(env).models,
   explain,
   configured,
   config,
@@ -131,4 +175,5 @@ module.exports = {
   DEFAULT_MODEL,
   GROQ_BASE,
   GROQ_MODEL,
+  GROQ_FALLBACKS,
 };

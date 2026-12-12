@@ -1,9 +1,11 @@
 'use strict';
 
 const { runCommand } = require('../lib/runner');
-const { parseArgs } = require('../lib/args');
 const automod = require('../handlers/automod');
 const noprefix = require('../lib/noprefix');
+const customCommands = require('../lib/custom-commands');
+const { createContext } = require('../lib/context');
+const { parseArgs } = require('../lib/args');
 
 function prefixFor() {
   return process.env.PREFIX || '!';
@@ -52,7 +54,19 @@ module.exports = {
     if (!parsed) return;
 
     const command = client.commands.get(parsed.name) || client.commands.get(client.aliases.get(parsed.name));
-    if (!command) return;
+    if (!command) {
+      // AI-generated custom commands (safe action allowlist only).
+      const spec = customCommands.find(message.guild.id, parsed.name);
+      if (!spec) return;
+      const ctx = createContext({ client, message, args: parseArgs(parsed.rest), command: null });
+      try {
+        const payload = await customCommands.execute(spec, ctx);
+        return message.reply(payload).catch((error) => console.error(`[custom:${spec.name}] ${error.message}`));
+      } catch (error) {
+        console.error(`[custom:${spec.name}] ${error.stack || error}`);
+        return message.reply({ content: 'That custom command failed — the owner has the stack in the console.' }).catch(() => {});
+      }
+    }
 
     // Slash-first commands still work by prefix unless explicitly opted out.
     if (command.prefixEnabled === false) return;

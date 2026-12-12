@@ -74,7 +74,8 @@ const ACTIONS = Object.freeze({
 const FLAG = {
   ManageChannels: P.ManageChannels,
   ManageRoles: P.ManageRoles,
-  ManageMessages: P.ManageMessages,\n  SendMessages: P.SendMessages,
+  ManageMessages: P.ManageMessages,
+  SendMessages: P.SendMessages,
   ManageNicknames: P.ManageNicknames,
 };
 

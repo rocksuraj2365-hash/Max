@@ -46,6 +46,17 @@ const CORE = {
   dev: { name: 'max_dev', fallback: '🧑‍💻', animated: false },
   champion: { name: 'max_champion', fallback: '🏆', animated: false },
   staff: { name: 'max_staff', fallback: '🧑‍💼', animated: false },
+  // Navigation + help surfaces (category icons, search, log views).
+  harmod: { name: 'max_help_mod', fallback: '🛡️', animated: false },
+  helpconfig: { name: 'max_help_config', fallback: '⚙️', animated: false },
+  helputil: { name: 'max_help_util', fallback: '🧰', animated: false },
+  search: { name: 'max_search', fallback: '🔍', animated: false },
+  log: { name: 'max_log', fallback: '📜', animated: false },
+  automod: { name: 'max_automod', fallback: '🤖', animated: false },
+  raid: { name: 'max_raid', fallback: '🚨', animated: true },
+  lock: { name: 'max_lock', fallback: '🔒', animated: false },
+  ticket: { name: 'max_ticket', fallback: '🎫', animated: false },
+  home: { name: 'max_home', fallback: '🏠', animated: false },
 };
 
 const EMOJIS = Object.freeze({

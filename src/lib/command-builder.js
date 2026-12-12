@@ -197,10 +197,16 @@ async function listCommands(ctx) {
   });
 }
 
+const NOUN_STOPWORDS = new Set(['bana', 'banao', 'do', 'de', 'karo', 'command', 'cmd', 'new', 'create', 'make', 'delete', 'remove', 'hatao']);
+
 async function deleteCommand(ctx, name) {
-  if (!name) return err('Naam batao', '`!ai custom command <name> delete karo`');
-  const removed = custom.remove(ctx.guild.id, name);
-  return removed ? ok('Removed', `\`${name}\` hata diya.`) : err('Not found', `\`${name}\` exists nahi karta.`);
+  const clean = String(name || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (!clean || NOUN_STOPWORDS.has(clean) || clean.length < 2) {
+    return err('Kaunsi command?', 'Naam likho — jaise `!ai command delete karo rulesay`');
+  }
+  const name2 = clean;
+  const removed = custom.remove(ctx.guild.id, name2);
+  return removed ? ok('Removed', `\`${name2}\` hata diya.`) : err('Not found', `\`${name2}\` naam ki koi custom command nahi hai.`);
 }
 
 module.exports = {

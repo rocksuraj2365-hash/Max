@@ -1,0 +1,53 @@
+'use strict';
+
+const { runCommand } = require('../lib/runner');
+const { parseArgs } = require('../lib/args');
+const automod = require('../handlers/automod');
+
+function prefixFor() {
+  return process.env.PREFIX || '!';
+}
+
+/** Strip the prefix (or a bot mention) and return { name, rest } or null. */
+function parseCommand(content, client, prefix) {
+  const text = String(content || '').trim();
+  if (!text) return null;
+
+  const mention = new RegExp(`^<@!?${client.user.id}>\\s*`);
+  if (mention.test(text)) {
+    const rest = text.replace(mention, '').trim();
+    const [name, ...tail] = rest.split(/\s+/);
+    return name ? { name: name.toLowerCase(), rest: tail.join(' ') } : null;
+  }
+
+  if (!prefix || !text.startsWith(prefix)) return null;
+  const rest = text.slice(prefix.length).trim();
+  if (!rest) return null;
+  const [name, ...tail] = rest.split(/\s+/);
+  return { name: name.toLowerCase(), rest: tail.join(' ') };
+}
+
+module.exports = {
+  name: 'messageCreate',
+  async execute(client, message) {
+    if (!message?.guild || message.author?.bot || message.system) return;
+
+    // Automod runs on every message, including the ones that are not commands.
+    await automod.handleMessage(client, message).catch((error) => {
+      console.error(`[automod] ${error.stack || error}`);
+    });
+
+    const prefix = prefixFor();
+    const parsed = parseCommand(message.content, client, prefix);
+    if (!parsed) return;
+
+    const command = client.commands.get(parsed.name) || client.commands.get(client.aliases.get(parsed.name));
+    if (!command) return;
+
+    // Slash-first commands still work by prefix unless explicitly opted out.
+    if (command.prefixEnabled === false) return;
+
+    await runCommand(command, { client, message, args: parseArgs(parsed.rest) });
+  },
+  parseCommand,
+};

@@ -66,7 +66,7 @@ function clampPrompt(text) {
   return String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_PROMPT);
 }
 
-async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800, tools = [], executeTool = null, maxToolCalls = 4 } = {}) {
+async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800, tools = [], executeTool = null, maxToolCalls = 4, toolChoice = 'auto' } = {}) {
   const { key, base } = config();
   if (!key) return { ok: false, reason: 'missing-key' };
   const clean = clampPrompt(prompt);
@@ -91,7 +91,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       const body = { model, messages, temperature, max_tokens: maxTokens };
       if (canUseTools && executedTools < maxCalls && round < maxCalls) {
         body.tools = tools;
-        body.tool_choice = 'auto';
+        body.tool_choice = toolChoice;
       }
 
       let res;

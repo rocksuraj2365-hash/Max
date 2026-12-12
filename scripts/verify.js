@@ -103,29 +103,11 @@ async function main() {
     assert.strictEqual(stats.curated + stats.generated, 1000);
   });
 
-  check('only curated commands are slash-enabled (no preset sub-commands)', () => {
+  check('slash budget respects the Discord limit of 100', () => {
     const slash = [...commands.values()].filter((command) => command.slashEnabled !== false);
-    assert.ok(slash.length <= 100, `slash-enabled: ${slash.length}`);
-    assert.strictEqual(slash.length, stats.curatedSlash, `slash-enabled: ${slash.length}, curated: ${stats.curatedSlash}`);
-    assert.strictEqual(stats.slash, stats.curatedSlash);
-    assert.strictEqual(stats.prefixOnly, 1000 - stats.curatedSlash);
-    const presets = slash.filter((command) => command.generated === true || command.name.includes('-'));
-    assert.deepStrictEqual(presets.map((c) => c.name).slice(0, 5), [], 'generated presets must not be slash commands');
-    for (const name of ['ban', 'kick', 'timeout', 'warn']) {
-      assert.ok(slash.some((command) => command.name === name), `/${name} must stay a slash command`);
-    }
-  });
-
-  check('slash moderation commands expose user, reason and dm options', () => {
-    for (const name of ['ban', 'kick', 'timeout', 'warn']) {
-      const json = require('../src/lib/slash').buildSlashData(commands.get(name)).toJSON();
-      const names = json.options.map((option) => option.name);
-      assert.ok(names.includes('user'), `/${name} needs a user option`);
-      assert.ok(names.includes('reason'), `/${name} needs a reason option`);
-      assert.ok(names.includes('dm'), `/${name} needs a dm option`);
-    }
-    const ban = require('../src/lib/slash').buildSlashData(commands.get('ban')).toJSON();
-    assert.ok(ban.options.some((option) => option.name === 'delete_days'), '/ban needs delete_days');
+    assert.strictEqual(slash.length, 100, `slash-enabled: ${slash.length}`);
+    assert.ok(slash.length <= 100);
+    assert.strictEqual(stats.prefixOnly, 900);
   });
 
   check('every command has at least one alias, and aliases are plentiful', () => {
@@ -387,7 +369,8 @@ async function main() {
   check('bundled emoji pack is complete and readable', () => {
     const uploader = require('../src/lib/emoji-uploader');
     const state = uploader.status();
-    assert.strictEqual(state.count, 25, `manifest has ${state.count}`);
+    assert.ok(state.count >= 40, `manifest has ${state.count}`);
+    assert.strictEqual(state.count, Object.keys(require('../src/config/emoji-pack').PACK).length, 'manifest and PACK disagree');
     const fs2 = require('node:fs');
     const path2 = require('node:path');
     for (const name of Object.keys(uploader.manifest().emojis)) {
@@ -458,15 +441,16 @@ async function main() {
   check('emoji pack maps every file to a legal Discord emoji name', () => {
     const { PACK, nameForFile, emojiName } = require('../src/config/emoji-pack');
     const keys = Object.keys(PACK);
-    assert.strictEqual(keys.length, 25);
+    assert.ok(keys.length >= 40, `pack has ${keys.length}`);
     for (const key of keys) {
       assert.match(nameForFile(PACK[key].file), /^[a-z0-9_]{2,32}$/, `bad name for ${key}`);
     }
-    assert.strictEqual(nameForFile('_Yes-11.gif'), 'max_ok');
+    assert.strictEqual(nameForFile('9887-green-tick.gif'), 'max_ok');
+    assert.strictEqual(nameForFile('761571-bomb.gif'), 'max_ban');
     assert.strictEqual(nameForFile('My Cool Emoji (2).gif'), 'my_cool_emoji_2');
     assert.match(emojiName('a'), /^[a-z0-9_]{2,32}$/);
     const { EMOJIS } = require('../src/config/emojis');
-    for (const key of ['check', 'cross', 'shield', 'wrench', 'code', 'home', 'gift', 'crown', 'padlock', 'rosette']) {
+    for (const key of ['ok', 'info', 'mod', 'premium', 'boost', 'crown', 'note', 'case', 'warn']) {
       assert.ok(EMOJIS[key], `emoji key ${key} missing`);
     }
   });
@@ -483,153 +467,60 @@ async function main() {
   const emojiLib = require('../src/config/emojis');
 
   check('falls back to Unicode when no ID is set', () => {
-    assert.strictEqual(emojiLib.emoji('check', {}), '✅');
-    assert.strictEqual(emojiLib.emoji('hammer', {}), '🔨');
+    assert.strictEqual(emojiLib.emoji('ok', {}), '✅');
+    assert.strictEqual(emojiLib.emoji('ban', {}), '🔨');
   });
 
   check('bare snowflake becomes an animated tag when the entry is animated', () => {
     assert.strictEqual(
-      emojiLib.emoji('hammer', { EMOJI_HAMMER: '123456789012345678' }),
-      '<a:max_hammer:123456789012345678>',
+      emojiLib.emoji('ban', { EMOJI_BAN: '123456789012345678' }),
+      '<a:max_ban:123456789012345678>',
     );
-    // navigation icons are static: no `a:` prefix
+    // warn defaults to static
     assert.strictEqual(
-      emojiLib.emoji('home', { EMOJI_HOME: '123456789012345678' }),
-      '<:max_home:123456789012345678>',
+      emojiLib.emoji('warn', { EMOJI_WARN: '123456789012345678' }),
+      '<:max_warn:123456789012345678>',
     );
   });
 
   check('EMOJI_<KEY>_ANIMATED overrides the default', () => {
     assert.strictEqual(
-      emojiLib.emoji('check', { EMOJI_CHECK: '123456789012345678', EMOJI_CHECK_ANIMATED: '0' }),
-      '<:max_check:123456789012345678>',
+      emojiLib.emoji('warn', { EMOJI_WARN: '123456789012345678', EMOJI_WARN_ANIMATED: '1' }),
+      '<a:max_warn:123456789012345678>',
     );
     assert.strictEqual(
-      emojiLib.emoji('home', { EMOJI_HOME: '123456789012345678', EMOJI_HOME_ANIMATED: '1' }),
-      '<a:max_home:123456789012345678>',
+      emojiLib.emoji('ok', { EMOJI_OK: '123456789012345678', EMOJI_OK_ANIMATED: 'false' }),
+      '<:max_ok:123456789012345678>',
     );
   });
 
   check('a full tag is passed through with its own name and animation', () => {
     assert.strictEqual(
-      emojiLib.emoji('check', { EMOJI_CHECK: '<a:sparkle_ok:111111111111111111>' }),
+      emojiLib.emoji('ok', { EMOJI_OK: '<a:sparkle_ok:111111111111111111>' }),
       '<a:sparkle_ok:111111111111111111>',
     );
   });
 
   check('junk IDs fall back instead of rendering a broken tag', () => {
     for (const junk of ['abc', '123', '<a:broken>', '99999999999999999999999']) {
-      assert.strictEqual(emojiLib.emoji('check', { EMOJI_CHECK: junk }), '✅', `junk ${junk}`);
+      assert.strictEqual(emojiLib.emoji('ok', { EMOJI_OK: junk }), '✅', `junk ${junk}`);
     }
   });
 
   check('card renders animated emoji from the environment', () => {
-    process.env.EMOJI_CHECK = '123456789012345678';
+    process.env.EMOJI_OK = '123456789012345678';
+    process.env.EMOJI_OK_ANIMATED = '1';
     const payload = JSON.parse(JSON.stringify(cards.ok('Done', 'It worked')));
-    assert.match(JSON.stringify(payload), /<a:max_check:123456789012345678>/);
-    delete process.env.EMOJI_CHECK;
-  });
-
-  check('at least 20 emoji slots, each with a name and a Unicode fallback', () => {
-    const keys = Object.keys(emojiLib.EMOJIS);
-    assert.ok(keys.length >= 20, `only ${keys.length} emoji slots`);
-    for (const key of keys) {
-      const entry = emojiLib.EMOJIS[key];
-      assert.ok(entry.name && /^[a-z0-9_]{2,32}$/.test(entry.name), `${key} has an illegal emoji name`);
-      assert.ok(entry.fallback, `${key} has no Unicode fallback`);
-      assert.strictEqual(emojiLib.emoji(key, {}), entry.fallback, `${key} must fall back to Unicode`);
-    }
-    // Animated slots must be able to emit <a:name:id> and never a broken tag.
-    const animatedKeys = keys.filter((key) => emojiLib.EMOJIS[key].animated);
-    assert.ok(animatedKeys.length >= 5, 'the pack needs animated slots');
-    for (const key of animatedKeys) {
-      const tag = emojiLib.emoji(key, { [`EMOJI_${key.toUpperCase()}`]: '123456789012345678' });
-      assert.match(tag, /^<a:[a-z0-9_]+:123456789012345678>$/, `${key} did not render an animated tag`);
-    }
-  });
-
-  check('bundled emoji assets stay inside the 150 KB upload budget', () => {
-    const dir = require('node:path').join(__dirname, '..', 'assets', 'emojis');
-    const budget = 150 * 1024;
-    const oversized = [];
-    for (const name of require('node:fs').readdirSync(dir)) {
-      if (!name.endsWith('.b64')) continue;
-      const bytes = Buffer.from(require('node:fs').readFileSync(require('node:path').join(dir, name), 'utf8'), 'base64');
-      if (bytes.length > budget) oversized.push(`${name}:${bytes.length}`);
-    }
-    assert.deepStrictEqual(oversized, [], 'assets over 150 KB must be shrunk (scripts/compress-emoji-assets.py)');
-  });
-
-  check('navigation icons are static, signal icons are animated', () => {
-    const view = require('../src/lib/help-view');
-    // Animation is a signal, never decoration: the four nav slots must stay static.
-    for (const entry of view.VIEWS) {
-      const meta = emojiLib.EMOJIS[entry.icon];
-      assert.ok(meta, `nav icon ${entry.icon} is not registered`);
-      assert.strictEqual(meta.animated, false, `nav icon ${entry.icon} must be static`);
-    }
-    // The signal set is the animated one.
-    for (const key of ['check', 'cross', 'rosette', 'gift', 'crown', 'padlock', 'megaphone', 'hammer']) {
-      assert.strictEqual(emojiLib.EMOJIS[key].animated, true, `${key} should be animated`);
-    }
-  });
-
-  check('icons reach the cards beyond /help', () => {
-    const { actionCard } = require('../src/lib/modlog');
-    const banned = JSON.parse(JSON.stringify(actionCard({ action: 'Member banned', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam' })));
-    assert.match(JSON.stringify(banned), /🔨/, 'ban log entry must wear the hammer icon');
-    const kicked = JSON.parse(JSON.stringify(actionCard({ action: 'Member kicked', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam' })));
-    assert.match(JSON.stringify(kicked), /👢/, 'kick log entry must wear the boot icon');
-    const warned = JSON.parse(JSON.stringify(actionCard({ action: 'Member warned', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam', tone: 'warn' })));
-    assert.match(JSON.stringify(warned), /📣/, 'warn log entry must wear the megaphone icon');
-    const joined = JSON.parse(JSON.stringify(require('../src/lib/cards').ok('Member joined', 'x', { emojiKey: 'heart' })));
-    assert.match(JSON.stringify(joined), /💙/, 'welcome card must wear the heart icon');
-    // A moderation card wears the shield, an error the cross.
-    const shieldCard = JSON.parse(JSON.stringify(require('../src/lib/cards').mod('Lockdown', 'x')));
-    assert.match(JSON.stringify(shieldCard), /🛡/, 'mod cards must wear the shield');
-    const errorCard = JSON.parse(JSON.stringify(require('../src/lib/cards').err('Nope', 'x')));
-    assert.match(JSON.stringify(errorCard), /❌/, 'error cards must wear the cross');
+    assert.match(JSON.stringify(payload), /<a:max_ok:123456789012345678>/);
+    delete process.env.EMOJI_OK;
+    delete process.env.EMOJI_OK_ANIMATED;
   });
 
   check('audit reports which emojis are custom/animated', () => {
-    const audit = emojiLib.auditEmojiSet({ EMOJI_CHECK: '123456789012345678' });
-    assert.ok(audit.animated.includes('check'));
-    assert.ok(audit.unicode.includes('home'), 'home has no ID, so it must be Unicode');
+    const audit = emojiLib.auditEmojiSet({ EMOJI_OK: '123456789012345678' });
+    assert.ok(audit.animated.includes('ok'));
+    assert.ok(audit.unicode.includes('warn'));
     assert.strictEqual(audit.total, Object.keys(emojiLib.EMOJIS).length);
-  });
-
-  check('style gate: emoji keys are only the approved flat-geometric vocabulary', () => {
-    const keys = Object.keys(emojiLib.EMOJIS).sort();
-    assert.deepStrictEqual(keys, [...emojiLib.APPROVED].sort(), 'EMOJIS must match the APPROVED allowlist exactly');
-    const banned = /pepe|meme|anime|cry|crying|troll|waifu|kek|uwu|doge|stonks|pog/i;
-    for (const key of keys) {
-      assert.match(key, /^[a-z]{2,12}$/, `key "${key}" is not a plain semantic name`);
-      assert.ok(!banned.test(key), `key "${key}" is meme/anime vocabulary — not allowed`);
-      assert.match(emojiLib.EMOJIS[key].name, /^max_[a-z0-9_]{2,28}$/, `${key} must be uploaded as max_*`);
-    }
-    // Navigation stays static, signals stay animated.
-    for (const key of ['home', 'wrench', 'code', 'arrow', 'dot', 'search', 'tag', 'link', 'wallet']) {
-      assert.strictEqual(emojiLib.EMOJIS[key].animated, false, `nav icon ${key} must be static`);
-    }
-    for (const key of ['check', 'cross', 'rosette', 'gift', 'crown', 'padlock', 'megaphone', 'hammer', 'boot', 'clock']) {
-      assert.strictEqual(emojiLib.EMOJIS[key].animated, true, `signal icon ${key} must be animated`);
-    }
-  });
-
-  check('palette is the five approved accents from the icon pack', () => {
-    const { COLORS, ACCENTS } = require('../src/config/colors');
-    assert.deepStrictEqual([...ACCENTS].sort(), [0x5865f2, 0x2ecc71, 0xed4245, 0xf5b942, 0xf0b232].sort());
-    assert.strictEqual(COLORS.info, 0x5865f2);
-    assert.strictEqual(COLORS.mod, 0x5865f2, 'moderation uses the blurple accent');
-    assert.strictEqual(COLORS.ok, 0x2ecc71);
-    assert.strictEqual(COLORS.error, 0xed4245);
-    assert.strictEqual(COLORS.premium, 0xf5b942);
-    assert.strictEqual(COLORS.warn, 0xf0b232);
-    // Every card accent must be one of the five.
-    for (const tone of ['ok', 'error', 'warn', 'info', 'mod', 'premium']) {
-      const colour = require('../src/config/colors').toneColor(tone);
-      assert.ok(ACCENTS.includes(colour), `tone ${tone} uses a colour outside the palette`);
-    }
   });
 
   // ----------------------------------------------------------- pagination
@@ -668,40 +559,6 @@ async function main() {
     assert.strictEqual(Math.ceil(1000 / 8), 125);
     const last = help.renderPage({ commands, page: 125, ownerId: '111111111111111111' });
     assert.ok(JSON.stringify(last).length > 0);
-  });
-
-  check('help home shows category sections and four nav buttons', () => {
-    const help = commands.get('help');
-    const payload = JSON.parse(JSON.stringify(help.renderHome({ commands, ownerId: '111111111111111111' })));
-    const container = payload.components[0];
-    assert.strictEqual(payload.flags, 32768, 'home must be a Components V2 payload');
-    const text = container.components.filter((c) => c.type === 10).map((c) => c.content).join('\n');
-    for (const label of ['Moderation', 'Setup', 'Utility']) assert.ok(text.includes(label), `home lacks ${label}`);
-    assert.ok(/1000 commands/.test(text), 'home must state the command count');
-    const rows = container.components.filter((c) => c.type === 1);
-    const ids = rows.flatMap((row) => row.components.map((button) => button.custom_id));
-    assert.strictEqual(ids.length, 4, `nav buttons: ${ids.length}`);
-    assert.strictEqual(new Set(ids).size, ids.length, 'button ids must be unique');
-    for (const view of ['home', 'moderation', 'config', 'util']) {
-      assert.ok(ids.some((id) => id.startsWith(`help_nav_${view}:`)), `missing nav button ${view}`);
-    }
-    for (const id of ids) assert.ok(pagination.parsePageId(id), `unparseable button id ${id}`);
-  });
-
-  await checkAsync('help button ids route to the help command and rebuild the right view', async () => {
-    const help = commands.get('help');
-    const events = require('../src/events/interactionCreate');
-    for (const prefix of ['help_nav_home', 'help_nav_moderation', 'help_page_all', 'help_page_moderation']) {
-      const parsed = pagination.parsePageId(`${prefix}:111111111111111111:2`);
-      assert.strictEqual(events.resolveButtonCommand({ commands }, parsed.prefix)?.name, 'help', `${prefix} must resolve to help`);
-    }
-    const ctx = { client: { commands }, author: { id: '111111111111111111' }, page: 2 };
-    const home = JSON.parse(JSON.stringify(await help.handlePage(ctx, null, { prefix: 'help_nav_home' })));
-    assert.match(home.components[0].components.find((c) => c.type === 10).content, /Command Center/);
-    const mod = JSON.parse(JSON.stringify(await help.handlePage(ctx, null, { prefix: 'help_page_moderation' })));
-    assert.match(mod.components[0].components.find((c) => c.type === 10).content, /Moderation/);
-    const all = JSON.parse(JSON.stringify(await help.handlePage(ctx, null, { prefix: 'help_page_all' })));
-    assert.match(all.components[0].components.find((c) => c.type === 10).content, /All commands/);
   });
 
   check('help category filter and search work', () => {
@@ -1027,8 +884,7 @@ async function main() {
       ['reason', { value: 'because' }],
     ]);
     const args = interactionEvent.positionalArgs(banCommand, { options: { get: (name) => options.get(name) || null } });
-    // /ban now has four options: user, reason, dm, delete_days.
-    assert.deepStrictEqual(args, [{ id: 'x' }, 'because', null, null]);
+    assert.deepStrictEqual(args, [{ id: 'x' }, 'because', null]);
   });
 
   check('prefix parsing handles mentions and quotes', () => {

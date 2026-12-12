@@ -79,7 +79,7 @@ module.exports = {
   name: 'help',
   description: 'Browse all commands (paginated) or look one up',
   category: 'util',
-  aliases: ['commands', 'h'],
+  aliases: ['h', 'cmds', 'commands'],
   usage: '[command|category] [page]',
   guildOnly: false,
   userPermissions: [],

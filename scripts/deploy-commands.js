@@ -16,6 +16,11 @@ const { buildAll } = require('../src/lib/slash');
 
 const DISCORD_SLASH_LIMIT = 100;
 
+/** `--force` clears the scope first, which removes stale commands from older deploys. */
+function wantsForce() {
+  return process.argv.includes('--force');
+}
+
 async function main() {
   const token = process.env.DISCORD_TOKEN;
   const clientId = process.env.CLIENT_ID;
@@ -41,10 +46,19 @@ async function main() {
     ? Routes.applicationGuildCommands(clientId, guildId)
     : Routes.applicationCommands(clientId);
 
+  if (wantsForce()) {
+    console.log(`--force: clearing existing commands ${guildId ? `in guild ${guildId}` : 'globally'}…`);
+    await rest.put(route, { body: [] });
+  }
+
   const result = await rest.put(route, { body });
   console.log(`Registered ${result.length} slash command(s) ${guildId ? `in guild ${guildId}` : 'globally'}.`);
   console.log(`Prefix-only commands (no registration needed): ${stats.prefixOnly}`);
   console.log(`Total usable commands: ${stats.total}`);
+  if (!guildId) {
+    console.log('Note: global commands can take up to 1 hour to appear. Set GUILD_ID for instant registration.');
+  }
+  console.log('Run `npm run deploy:check` to compare what Discord has against this code.');
 }
 
 if (require.main === module) {

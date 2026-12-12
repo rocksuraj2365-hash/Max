@@ -582,7 +582,7 @@ async function main() {
     for (const forbidden of ['subprocess', 'os.system', 'open(']) {
       assert.ok(!python.includes(forbidden), `terminal.py must not contain ${forbidden}`);
     }
-    assert.ok(!/(^|[^A-Za-z0-9_])eval\\s*\\(/m.test(python), 'terminal.py must not call the built-in eval function');
+    assert.ok(!/(^|[^A-Za-z0-9_])eval\s*\(/m.test(python), 'terminal.py must not call the built-in eval function');
   });
 
   check('GitHub writes are path-scoped and secret-aware', async () => {

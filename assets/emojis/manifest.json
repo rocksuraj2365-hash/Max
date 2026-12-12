@@ -1,0 +1,130 @@
+{
+  "count": 25,
+  "emojis": {
+    "max_mod": {
+      "file": "31750moderatorroleicon-4.png",
+      "animated": false,
+      "bytes": 6502
+    },
+    "max_champion": {
+      "file": "Champion-5.png",
+      "animated": false,
+      "bytes": 32408
+    },
+    "max_info": {
+      "file": "Communication_Team-25.png",
+      "animated": false,
+      "bytes": 10211
+    },
+    "max_dev": {
+      "file": "Development_Team-21.png",
+      "animated": false,
+      "bytes": 9662
+    },
+    "max_kick": {
+      "file": "ORedBunnyAnimated-13.gif",
+      "animated": true,
+      "bytes": 65320
+    },
+    "max_staff": {
+      "file": "Staff_Manager-22.png",
+      "animated": false,
+      "bytes": 15367
+    },
+    "max_star": {
+      "file": "Star-15.png",
+      "animated": false,
+      "bytes": 17727
+    },
+    "max_welcome": {
+      "file": "WelcomeToTheServer-8.gif",
+      "animated": true,
+      "bytes": 77577
+    },
+    "max_error": {
+      "file": "Z_Luxury_role_icons-3.gif",
+      "animated": true,
+      "bytes": 1479
+    },
+    "max_ok": {
+      "file": "_Yes-11.gif",
+      "animated": true,
+      "bytes": 193931
+    },
+    "max_premium": {
+      "file": "boost-14.gif",
+      "animated": true,
+      "bytes": 118479
+    },
+    "max_mail": {
+      "file": "discord_mail-24.png",
+      "animated": false,
+      "bytes": 4497
+    },
+    "max_voice": {
+      "file": "discord_unmuted-23.png",
+      "animated": false,
+      "bytes": 380
+    },
+    "max_joinvc": {
+      "file": "emoji_87-9.gif",
+      "animated": true,
+      "bytes": 5838
+    },
+    "max_heart": {
+      "file": "heart-16.gif",
+      "animated": true,
+      "bytes": 2873
+    },
+    "max_shield": {
+      "file": "management-10.png",
+      "animated": false,
+      "bytes": 16126
+    },
+    "max_ban": {
+      "file": "metin2trade-12.gif",
+      "animated": true,
+      "bytes": 12251
+    },
+    "max_note": {
+      "file": "pinned-1.gif",
+      "animated": true,
+      "bytes": 79917
+    },
+    "max_crown": {
+      "file": "queen83-2.gif",
+      "animated": true,
+      "bytes": 3480
+    },
+    "max_spark": {
+      "file": "rwelcome-7.gif",
+      "animated": true,
+      "bytes": 152277
+    },
+    "max_case": {
+      "file": "rxz-17.png",
+      "animated": false,
+      "bytes": 11076
+    },
+    "max_edit": {
+      "file": "rxz-18.png",
+      "animated": false,
+      "bytes": 9029
+    },
+    "max_home": {
+      "file": "rxz-20.png",
+      "animated": false,
+      "bytes": 11275
+    },
+    "max_boost": {
+      "file": "server_boosting_role_icon-6.png",
+      "animated": false,
+      "bytes": 13858
+    },
+    "max_check": {
+      "file": "successful-19.png",
+      "animated": false,
+      "bytes": 7212
+    }
+  }
+}

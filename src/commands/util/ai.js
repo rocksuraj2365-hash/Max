@@ -6,11 +6,18 @@ const aiLib = require('../../lib/ai');
 const searchLib = require('../../lib/search');
 const threads = require('../../lib/ai-threads');
 
-const DAILY_LIMIT = 40;
+const DEFAULT_DAILY_LIMIT = 40;
 const history = new Map();
 
 function today() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function dailyLimit(guildId) {
+  const override = Number(db.getConfig(guildId || 'dm', 'ai.limit', 0));
+  if (Number.isFinite(override) && override > 0) return Math.min(1000, override);
+  const fromEnv = Number(process.env.AI_DAILY_LIMIT);
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? Math.min(1000, fromEnv) : DEFAULT_DAILY_LIMIT;
 }
 
 function getUsage(guildId, userId) {
@@ -32,6 +39,10 @@ function wantsWeb(text) {
 
 function wantsStatus(text) {
   return /^(status|health|kaise ho)$/i.test(String(text).trim());
+}
+
+function wantsLimit(text) {
+  return /^limit\b/i.test(String(text).trim());
 }
 
 function wantsReset(text) {
@@ -58,6 +69,16 @@ module.exports = {
       return ctx.reply(err('Kuch pucho', '`!ai kya haal hai` — bas ek hi command, sab kuch isi se.'));
     }
 
+    if (wantsLimit(prompt)) {
+      const wanted = Number(String(prompt).match(/(\d{1,4})/)?.[1]);
+      const canManage = ctx.member?.permissions?.has?.('ManageGuild') || ctx.isOwner || require('../../lib/owners').isOwner(ctx.author.id);
+      if (!wanted) return ctx.reply(card({ tone: 'info', emojiKey: 'max_chart', title: 'Daily limit', body: `${dailyLimit(ctx.guildId)} answers/user/day`, footer: 'Badalne ke liye: !ai limit 200 (Manage Server)' }));
+      if (!canManage) return ctx.reply(err('Permission needed', '`Manage Server` chahiye limit badalne ke liye.'));
+      const capped = Math.min(1000, Math.max(5, wanted));
+      db.setConfig(ctx.guildId || 'dm', 'ai.limit', capped);
+      return ctx.reply(card({ tone: 'ok', emojiKey: 'max_chart', title: 'Daily limit updated', body: `${capped} answers/user/day`, footer: 'Env default: AI_DAILY_LIMIT' }));
+    }
+
     if (wantsReset(prompt)) {
       history.delete(`${ctx.guildId}:${ctx.author.id}`);
       return ctx.reply(card({ tone: 'ok', emojiKey: 'max_ok', title: 'Memory clear', body: 'Nayi baat shuru karo.' }));
@@ -73,7 +94,7 @@ module.exports = {
           body: aiLib.configured() ? `Ready — ${aiLib.config().provider} • \`${aiLib.config().model}\`` : 'Not configured — `AI_API_KEY` missing.',
           fields: [
             { name: 'Web search', value: searchLib.provider() ? `${searchLib.provider()} ready` : 'off (add BRAVE_API_KEY)' },
-            { name: 'Your usage today', value: `${used}/${DAILY_LIMIT} — ${bar((used / DAILY_LIMIT) * 100)}` },
+            { name: 'Your usage today', value: `${used}/${dailyLimit(ctx.guildId)} — ${bar((used / dailyLimit(ctx.guildId)) * 100)}` },
             { name: 'Threads', value: `${threads.count()} reply threads live` },
           ],
           footer: 'Reply to any AI answer to continue that conversation',
@@ -89,9 +110,10 @@ module.exports = {
       );
     }
 
+    const limit = dailyLimit(ctx.guildId);
     const used = getUsage(ctx.guildId, ctx.author.id);
-    if (used >= DAILY_LIMIT) {
-      return ctx.reply(warn('Daily limit', `${DAILY_LIMIT} answers ho gaye aaj. Kal try karo.`));
+    if (used >= limit) {
+      return ctx.reply(warn('Daily limit', `${limit} answers ho gaye aaj. Kal try karo (ya \`!ai limit <n>\`).`));
     }
 
     const key = `${ctx.guildId}:${ctx.author.id}`;
@@ -124,7 +146,7 @@ module.exports = {
       fields: sources.length
         ? [{ name: 'Sources', value: sources.slice(0, 5).map((entry, index) => `[${index + 1}] ${cut(entry.title, 60)} — ${entry.url}`).join('\n') }]
         : [],
-      footer: `${result.model} • ${count}/${DAILY_LIMIT} • is message ko reply karke aage baat karo`,
+      footer: `${result.model} • ${count}/${limit} • is message ko reply karke aage baat karo`,
     });
 
     const sent = await ctx.reply(payload);
@@ -141,7 +163,9 @@ module.exports = {
     return sent;
   },
 
-  DAILY_LIMIT,
+  DEFAULT_DAILY_LIMIT,
+  dailyLimit,
+  wantsLimit,
   wantsWeb,
   wantsStatus,
   wantsReset,

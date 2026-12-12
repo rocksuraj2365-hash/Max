@@ -577,6 +577,32 @@ async function main() {
     assert.strictEqual(data.commands.total, 0);
   });
 
+  check('safe tools: SSRF guard, https-only, no shell', async () => {
+    const tools = require('../src/lib/tools');
+    const ops = require('../src/lib/ops');
+    assert.strictEqual(tools.isPrivateAddress('127.0.0.1'), true);
+    assert.strictEqual(tools.isPrivateAddress('10.1.2.3'), true);
+    assert.strictEqual(tools.isPrivateAddress('172.16.5.5'), true);
+    assert.strictEqual(tools.isPrivateAddress('192.168.1.1'), true);
+    assert.strictEqual(tools.isPrivateAddress('169.254.169.254'), true);
+    assert.strictEqual(tools.isPrivateAddress('::1'), true);
+    assert.strictEqual(tools.isPrivateAddress('8.8.8.8'), false);
+
+    assert.strictEqual((await tools.httpGet('http://example.com')).reason, 'https-only');
+    assert.strictEqual((await tools.httpGet('https://127.0.0.1/admin')).reason, 'private-address');
+    assert.strictEqual((await tools.httpGet('https://169.254.169.254/latest/meta-data')).reason, 'private-address');
+    assert.strictEqual((await tools.httpGet('not a url')).reason, 'invalid-url');
+    assert.strictEqual((await tools.dnsLookup('localhost')).reason, 'blocked-host');
+    assert.strictEqual((await tools.githubRepo('not-a-repo')).reason, 'invalid-repo');
+
+    assert.strictEqual(ops.detectTool('fetch https://discord.js.org'), 'http_get');
+    assert.strictEqual(ops.detectTool('dns resolve karo discord.com'), 'dns');
+    assert.strictEqual(ops.detectTool('github repo stats'), 'github');
+    assert.strictEqual(ops.extractArg('fetch https://discord.js.org/guide'), 'https://discord.js.org/guide');
+    assert.strictEqual(ops.extractArg('repo rocksuraj2365-hash/Max dekho'), 'rocksuraj2365-hash/Max');
+    assert.strictEqual(ops.extractArg('dns discord.com'), 'discord.com');
+  });
+
   check('AI cards carry the brand line, not the model name', () => {
     const fs2 = require('node:fs');
     const path2 = require('node:path');

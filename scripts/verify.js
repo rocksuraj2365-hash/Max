@@ -603,6 +603,12 @@ async function main() {
     assert.strictEqual(ops.extractArg('dns discord.com'), 'discord.com');
   });
 
+  check('removed commands are tombstoned, not loaded', () => {
+    assert.ok(!commands.has('makecmd'), 'makecmd should not be loaded');
+    const stub = require('../src/commands/config/makecmd');
+    assert.strictEqual(stub.__removed, 'merged into !ai');
+  });
+
   check('one command only: !ai decides chat vs build', () => {
     const command = commands.get('ai');
     assert.ok(!commands.has('makecmd'), 'makecmd must be gone');

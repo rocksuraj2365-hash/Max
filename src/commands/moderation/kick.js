@@ -10,7 +10,7 @@ module.exports = {
   name: 'kick',
   description: 'Remove a member from the server',
   category: 'moderation',
-  aliases: [],
+  aliases: ['k', 'kk', 'boot'],
   usage: '<user> [reason]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.KickMembers],

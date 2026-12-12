@@ -64,7 +64,17 @@ async function handle(client, message) {
   const thread = ref ? threads.get(ref) : null;
   if (thread) {
     const history = thread.userId === message.author.id ? thread.history || [] : [];
-    const result = await aiLib.ask({ prompt: message.content, history });
+    const commandTools = aiTools();
+    const toolCtx = toolContext(client, message);
+    const result = await aiLib.ask({
+      prompt: message.content,
+      history,
+      system: `${aiLib.DEFAULT_SYSTEM} This is a continuation of a Discord conversation. You have the same safe tools as a normal MAX AI request. Use them whenever the user asks for current server data, web information or an allowed Discord action. Never claim an action happened without a successful tool result.`,
+      tools: commandTools.AI_FUNCTION_TOOLS,
+      executeTool: (name, args) => commandTools.runAiTool(name, args, toolCtx),
+      maxToolCalls: 4,
+      toolChoice: 'auto',
+    });
     if (!result.ok) {
       await message.reply(err('AI could not answer', aiLib.explain(result))).catch(() => {});
       return true;

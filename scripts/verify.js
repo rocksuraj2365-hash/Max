@@ -603,6 +603,31 @@ async function main() {
     assert.strictEqual(ops.extractArg('dns discord.com'), 'discord.com');
   });
 
+  check('"make me a command" is built, not printed as code', () => {
+    const command = commands.get('ai');
+    assert.strictEqual(command.wantsCommand('ek command banao jo server info de'), true);
+    assert.strictEqual(command.wantsCommand('aisa command jo role rename pe prize de'), true);
+    assert.strictEqual(command.wantsCommand('command bana do'), true);
+    assert.strictEqual(command.wantsCommand('code likh do'), true);
+    assert.strictEqual(command.wantsCommand('discord automod kya hai'), false);
+    assert.strictEqual(command.wantsCommand('help chahiye'), false);
+  });
+
+  check('AI answers render at 1.5x (### body) and keep the brand footer', () => {
+    const payload = cards.card({ tone: 'info', title: 'MAX AI', body: 'line one\nline two', size: 'large' });
+    const json = JSON.parse(JSON.stringify(payload));
+    const texts = json.components[0].components.filter((c) => c.type === 10).map((c) => c.content);
+    assert.ok(texts.some((t) => t.startsWith('### line one')), 'body is not enlarged');
+    assert.strictEqual(cards.enlarge('a\nb'), '### a\n### b');
+  });
+
+  check('persona is savage but bounded', () => {
+    const ai = require('../src/lib/ai');
+    assert.match(ai.DEFAULT_SYSTEM, /savage/i);
+    assert.match(ai.DEFAULT_SYSTEM, /dark humour/i);
+    assert.match(ai.DEFAULT_SYSTEM, /never fine/i);
+  });
+
   check('AI cards carry the brand line, not the model name', () => {
     const fs2 = require('node:fs');
     const path2 = require('node:path');

@@ -520,7 +520,7 @@ async function main() {
       assert.match(nameForFile(PACK[key].file), /^[a-z0-9_]{2,32}$/, `bad name for ${key}`);
     }
     assert.strictEqual(nameForFile('9887-green-tick.gif'), 'max_ok');
-    assert.strictEqual(nameForFile('761571-bomb.gif'), 'max_ban');
+    assert.strictEqual(nameForFile('max-ban-hammer.gif'), 'max_ban');
     assert.strictEqual(nameForFile('My Cool Emoji (2).gif'), 'my_cool_emoji_2');
     assert.match(emojiName('a'), /^[a-z0-9_]{2,32}$/);
     const { EMOJIS } = require('../src/config/emojis');

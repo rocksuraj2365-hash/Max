@@ -15,6 +15,19 @@ when the tag is `<a:name:id>` **and** the emoji really is animated, so both part
 Static `-64.png` / `-128.png` versions are included for servers that reject GIF uploads
 (Nitro-only animated emoji) — use those with `EMOJI_<KEY>_ANIMATED=0`.
 
+## Credits
+
+Base pack: the user's own upload (`discord_emojis.zip`).
+Second wave (animated, resized to 128px, under 256 KB) from emoji.gg community packs:
+
+| Pack | Creator | Icons used |
+|---|---|---|
+| [Utility Ticks](https://emoji.gg/pack/100898-utility-ticks) | Pxlskee | green/red tick → `max_ok`, `max_error` |
+| [Animated Utility and Event Icons](https://emoji.gg/pack/702114-animated-utility-and-event-icons) | xchasex | warning, hourglass, bomb, lock, bell, search, megaphone, ballot box, clock, books, package, tickets, scissors, chart, camera, pencil |
+| [Animated Arrows](https://emoji.gg/pack/680750-animated-arrows) | Retronix Alt | blue + green arrows |
+
+These are community-uploaded emojis, free to use — credit the creators if you publish the bot.
+
 ## 1. Upload
 
 Discord → Server Settings → **Emoji** → Upload Emoji → pick the `.gif` files.

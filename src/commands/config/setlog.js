@@ -58,6 +58,7 @@ module.exports = {
     db.setConfig(ctx.guild.id, `log.${type}`, channel.id);
     return ctx.reply(
       ok('Log configured', `${LABELS[type]} → <#${channel.id}>`, {
+        emojiKey: 'max_webhook',
         footer: `Set by ${ctx.author.tag}`,
       }),
     );

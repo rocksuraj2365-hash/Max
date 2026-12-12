@@ -448,6 +448,7 @@ module.exports = {
           tools: AI_FUNCTION_TOOLS,
           executeTool: (name, args) => runAiTool(name, args, ctx),
           maxToolCalls: 2,
+          toolChoice: { type: 'function', function: { name: 'discord_action' } },
           maxTokens: 450,
           temperature: 0.1,
         });

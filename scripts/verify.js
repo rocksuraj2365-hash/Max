@@ -532,6 +532,60 @@ async function main() {
     delete process.env.EMOJI_OK_ANIMATED;
   });
 
+  check('at least 20 emoji slots, each with a name and a Unicode fallback', () => {
+    const keys = Object.keys(emojiLib.EMOJIS);
+    assert.ok(keys.length >= 20, `only ${keys.length} emoji slots`);
+    for (const key of keys) {
+      const entry = emojiLib.EMOJIS[key];
+      assert.ok(entry.name && /^[a-z0-9_]{2,32}$/.test(entry.name), `${key} has an illegal emoji name`);
+      assert.ok(entry.fallback, `${key} has no Unicode fallback`);
+      assert.strictEqual(emojiLib.emoji(key, {}), entry.fallback, `${key} must fall back to Unicode`);
+    }
+    // Animated slots must be able to emit <a:name:id> and never a broken tag.
+    const animatedKeys = keys.filter((key) => emojiLib.EMOJIS[key].animated);
+    assert.ok(animatedKeys.length >= 5, 'the pack needs animated slots');
+    for (const key of animatedKeys) {
+      const tag = emojiLib.emoji(key, { [`EMOJI_${key.toUpperCase()}`]: '123456789012345678' });
+      assert.match(tag, /^<a:[a-z0-9_]+:123456789012345678>$/, `${key} did not render an animated tag`);
+    }
+  });
+
+  check('bundled emoji assets stay inside the 150 KB upload budget', () => {
+    const dir = require('node:path').join(__dirname, '..', 'assets', 'emojis');
+    const budget = 150 * 1024;
+    const oversized = [];
+    for (const name of require('node:fs').readdirSync(dir)) {
+      if (!name.endsWith('.b64')) continue;
+      const bytes = Buffer.from(require('node:fs').readFileSync(require('node:path').join(dir, name), 'utf8'), 'base64');
+      if (bytes.length > budget) oversized.push(`${name}:${bytes.length}`);
+    }
+    assert.deepStrictEqual(oversized, [], 'assets over 150 KB must be shrunk (scripts/compress-emoji-assets.py)');
+  });
+
+  check('navigation icons are static, signal icons are animated', () => {
+    const view = require('../src/lib/help-view');
+    // Animation is a signal, never decoration: the four nav slots must stay static.
+    for (const entry of view.VIEWS) {
+      const meta = emojiLib.EMOJIS[entry.icon];
+      assert.ok(meta, `nav icon ${entry.icon} is not registered`);
+      assert.strictEqual(meta.animated, false, `nav icon ${entry.icon} must be static`);
+    }
+    // The signal set is the animated one.
+    for (const key of ['ok', 'ban', 'welcome', 'premium']) {
+      assert.strictEqual(emojiLib.EMOJIS[key].animated, true, `${key} should be animated`);
+    }
+  });
+
+  check('icons reach the cards beyond /help', () => {
+    const { actionCard } = require('../src/lib/modlog');
+    const banned = JSON.parse(JSON.stringify(actionCard({ action: 'Member banned', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam' })));
+    assert.match(JSON.stringify(banned), /🔨/, 'ban log entry must wear the ban icon');
+    const warned = JSON.parse(JSON.stringify(actionCard({ action: 'Member warned', target: { tag: 'a#1', id: '1' }, moderator: 'mod', reason: 'spam', tone: 'warn' })));
+    assert.match(JSON.stringify(warned), /📝/, 'warn log entry must wear the warn icon');
+    const joined = JSON.parse(JSON.stringify(require('../src/lib/cards').ok('Member joined', 'x', { emojiKey: 'welcome' })));
+    assert.match(JSON.stringify(joined), /👋/, 'welcome card must wear the welcome icon');
+  });
+
   check('audit reports which emojis are custom/animated', () => {
     const audit = emojiLib.auditEmojiSet({ EMOJI_OK: '123456789012345678' });
     assert.ok(audit.animated.includes('ok'));
@@ -575,6 +629,40 @@ async function main() {
     assert.strictEqual(Math.ceil(1000 / 8), 125);
     const last = help.renderPage({ commands, page: 125, ownerId: '111111111111111111' });
     assert.ok(JSON.stringify(last).length > 0);
+  });
+
+  check('help home shows category sections and four nav buttons', () => {
+    const help = commands.get('help');
+    const payload = JSON.parse(JSON.stringify(help.renderHome({ commands, ownerId: '111111111111111111' })));
+    const container = payload.components[0];
+    assert.strictEqual(payload.flags, 32768, 'home must be a Components V2 payload');
+    const text = container.components.filter((c) => c.type === 10).map((c) => c.content).join('\n');
+    for (const label of ['Moderation', 'Setup', 'Utility']) assert.ok(text.includes(label), `home lacks ${label}`);
+    assert.ok(/1000 commands/.test(text), 'home must state the command count');
+    const rows = container.components.filter((c) => c.type === 1);
+    const ids = rows.flatMap((row) => row.components.map((button) => button.custom_id));
+    assert.strictEqual(ids.length, 4, `nav buttons: ${ids.length}`);
+    assert.strictEqual(new Set(ids).size, ids.length, 'button ids must be unique');
+    for (const view of ['home', 'moderation', 'config', 'util']) {
+      assert.ok(ids.some((id) => id.startsWith(`help_nav_${view}:`)), `missing nav button ${view}`);
+    }
+    for (const id of ids) assert.ok(pagination.parsePageId(id), `unparseable button id ${id}`);
+  });
+
+  await checkAsync('help button ids route to the help command and rebuild the right view', async () => {
+    const help = commands.get('help');
+    const events = require('../src/events/interactionCreate');
+    for (const prefix of ['help_nav_home', 'help_nav_moderation', 'help_page_all', 'help_page_moderation']) {
+      const parsed = pagination.parsePageId(`${prefix}:111111111111111111:2`);
+      assert.strictEqual(events.resolveButtonCommand({ commands }, parsed.prefix)?.name, 'help', `${prefix} must resolve to help`);
+    }
+    const ctx = { client: { commands }, author: { id: '111111111111111111' }, page: 2 };
+    const home = JSON.parse(JSON.stringify(await help.handlePage(ctx, null, { prefix: 'help_nav_home' })));
+    assert.match(home.components[0].components.find((c) => c.type === 10).content, /Command Center/);
+    const mod = JSON.parse(JSON.stringify(await help.handlePage(ctx, null, { prefix: 'help_page_moderation' })));
+    assert.match(mod.components[0].components.find((c) => c.type === 10).content, /Moderation/);
+    const all = JSON.parse(JSON.stringify(await help.handlePage(ctx, null, { prefix: 'help_page_all' })));
+    assert.match(all.components[0].components.find((c) => c.type === 10).content, /All commands/);
   });
 
   check('help category filter and search work', () => {

@@ -11,7 +11,7 @@ const EXTRA = Object.freeze({
   max_error: { file: '2413-red-tick.gif', fallback: '❌', animated: true },
   max_warn: { file: '209331-warning.gif', fallback: '⚠️', animated: true },
   max_timeout: { file: '268692-hourglassnotdone.gif', fallback: '⏳', animated: true },
-  max_ban: { file: '761571-bomb.gif', fallback: '💣', animated: true },
+  max_ban: { file: 'max-ban-hammer.gif', fallback: '🔨', animated: true },
   max_lock: { file: '146102-locked.gif', fallback: '🔒', animated: true },
   max_bell: { file: '420497-bell.gif', fallback: '🔔', animated: true },
   max_search: { file: '806489-magnifyingglasstiltedright.gif', fallback: '🔎', animated: true },

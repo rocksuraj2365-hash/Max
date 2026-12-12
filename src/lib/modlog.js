@@ -35,14 +35,14 @@ const logModAction = (guild, payload) => logTo(guild, 'modlog', payload);
 /** Which icon a log entry wears, derived from the action it describes. */
 function iconFor(action) {
   const text = String(action || '').toLowerCase();
-  if (text.includes('ban') && !text.includes('unban')) return 'ban';
-  if (text.includes('unban')) return 'shield';
-  if (text.includes('kick')) return 'kick';
-  if (text.includes('timeout') || text.includes('mute')) return 'timeout';
-  if (text.includes('warn')) return 'warnAdd';
-  if (text.includes('lockdown') || text.includes('lock')) return 'lock';
-  if (text.includes('automod')) return 'automod';
-  return 'case';
+  if (text.includes('unban')) return 'check';
+  if (text.includes('ban')) return 'hammer';
+  if (text.includes('kick')) return 'boot';
+  if (text.includes('timeout') || text.includes('mute')) return 'clock';
+  if (text.includes('warn')) return 'megaphone';
+  if (text.includes('lockdown') || text.includes('lock')) return 'padlock';
+  if (text.includes('automod')) return 'shield';
+  return 'note';
 }
 
 /** Standard moderation entry card. */

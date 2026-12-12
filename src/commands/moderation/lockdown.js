@@ -19,7 +19,7 @@ module.exports = {
   name: 'lockdown',
   description: 'Freeze a channel or the whole server, and undo it safely',
   category: 'moderation',
-  aliases: ['lock', 'freeze'],
+  aliases: ['lock', 'freeze', 'lk'],
   usage: '<state> [scope] [reason]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ManageChannels],

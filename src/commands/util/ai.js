@@ -438,6 +438,28 @@ module.exports = {
       }
 
       if (intent.intent === 'act') {
+        // Action intents were previously routed to the legacy JSON planner, which
+        // never received Groq's function definitions. Give the model the actual
+        // callable Discord tools here as well as in normal chat.
+        const toolResult = await aiLib.ask({
+          prompt: `The user requested a Discord server action: ${prompt}. Use discord_action now if it is one of the allowed actions. Do not merely describe JSON or simulate an action. Wait for the tool result and report its exact outcome.`,
+          history: [],
+          system: `${aiLib.DEFAULT_SYSTEM} You are handling a real Discord action. You MUST use the discord_action function tool for supported actions. Never claim success without an ok:true tool result.`,
+          tools: AI_FUNCTION_TOOLS,
+          executeTool: (name, args) => runAiTool(name, args, ctx),
+          maxToolCalls: 2,
+          maxTokens: 450,
+          temperature: 0.1,
+        });
+        if (toolResult.ok && toolResult.toolsUsed > 0) {
+          return ctx.reply(card({
+            tone: 'info',
+            emojiKey: 'max_spark',
+            title: 'MAX AI • Tool result',
+            body: cut(toolResult.text, 1800),
+            footer: `Developed By @notmaxxz • ${toolResult.toolsUsed} tool(s) executed`,
+          }));
+        }
         const plan = await planAction(prompt);
         if (!plan) {
           return ctx.reply(card({

@@ -11,7 +11,7 @@ module.exports = {
   name: 'timeout',
   description: 'Timeout a member for a duration (max 28 days)',
   category: 'moderation',
-  aliases: ['mute', 'to'],
+  aliases: ['m', 'mute', 'tm', 'to'],
   usage: '<user> <duration> [reason]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.ModerateMembers],

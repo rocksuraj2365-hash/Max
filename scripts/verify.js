@@ -453,6 +453,21 @@ async function main() {
     if (saved !== undefined) process.env.AI_API_KEY = saved;
   });
 
+  check('Groq keys switch endpoint and model automatically', () => {
+    const ai = require('../src/lib/ai');
+    const groq = ai.config({ AI_API_KEY: 'gsk_test123' });
+    assert.strictEqual(groq.provider, 'groq');
+    assert.strictEqual(groq.base, 'https://api.groq.com/openai/v1');
+    assert.strictEqual(groq.model, 'llama-3.3-70b-versatile');
+    const openai = ai.config({ AI_API_KEY: 'sk-test' });
+    assert.strictEqual(openai.provider, 'openai-compatible');
+    assert.strictEqual(openai.base, 'https://api.openai.com/v1');
+    const custom = ai.config({ AI_API_KEY: 'gsk_x', AI_MODEL: 'llama-3.1-8b-instant' });
+    assert.strictEqual(custom.model, 'llama-3.1-8b-instant');
+    const forced = ai.config({ AI_API_KEY: 'sk-x', AI_PROVIDER: 'groq' });
+    assert.strictEqual(forced.base, 'https://api.groq.com/openai/v1');
+  });
+
   check('AI prompt is bounded', () => {
     const ai = require('../src/lib/ai');
     assert.strictEqual(ai.clampPrompt('x'.repeat(5000)).length, ai.MAX_PROMPT);

@@ -8,7 +8,9 @@
  * uploader renames on the way in, so `<a:max_ok:ID>` always matches.
  */
 
-const PACK = Object.freeze({
+const { EXTRA } = require('./emoji-pack-extra');
+
+const BASE_PACK = Object.freeze({
   max_ok: { file: '_Yes-11.gif', fallback: '✅', animated: true },
   max_error: { file: 'Z_Luxury_role_icons-3.gif', fallback: '❌', animated: true },
   max_ban: { file: 'metin2trade-12.gif', fallback: '🔨', animated: true },
@@ -35,6 +37,9 @@ const PACK = Object.freeze({
   max_dev: { file: 'Development_Team-21.png', fallback: '🧑‍💻', animated: false },
   max_check: { file: 'successful-19.png', fallback: '☑️', animated: false },
 });
+
+/** Base pack + the emoji.gg wave (see emoji-pack-extra.js). */
+const PACK = Object.freeze({ ...BASE_PACK, ...EXTRA });
 
 /** key -> emoji name (the name Discord must store it under). */
 const NAME_BY_KEY = Object.freeze(

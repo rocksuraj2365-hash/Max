@@ -1,0 +1,183 @@
+'use strict';
+
+const { ChannelType, PermissionsBitField } = require('discord.js');
+const db = require('./db');
+
+/**
+ * Discord actions the AI may actually perform.
+ *
+ * Every action: (1) declares the permission the *caller* must hold, (2) is bounded and
+ * audited, (3) is refused when it would outrank the bot. There is no shell and no eval —
+ * "run any command" is exactly the RCE a token-bearing bot must never expose.
+ */
+
+const P = PermissionsBitField.Flags;
+
+const ACTIONS = Object.freeze({
+  channel_create: {
+    label: 'Create a channel',
+    permissions: ['ManageChannels'],
+    params: ['name', 'type?'],
+    destructive: false,
+  },
+  channel_delete: {
+    label: 'Delete a channel',
+    permissions: ['ManageChannels'],
+    params: ['name'],
+    destructive: true,
+    confirm: true,
+  },
+  role_create: {
+    label: 'Create a role',
+    permissions: ['ManageRoles'],
+    params: ['name', 'color?'],
+    destructive: false,
+  },
+  role_rename: {
+    label: 'Rename a role',
+    permissions: ['ManageRoles'],
+    params: ['role', 'name'],
+    destructive: false,
+  },
+  role_add: {
+    label: 'Give a role to a member',
+    permissions: ['ManageRoles'],
+    params: ['user', 'role'],
+    destructive: false,
+  },
+  role_remove: {
+    label: 'Remove a role from a member',
+    permissions: ['ManageRoles'],
+    params: ['user', 'role'],
+    destructive: true,
+  },
+  slowmode: {
+    label: 'Set slowmode in a channel',
+    permissions: ['ManageChannels'],
+    params: ['seconds', 'channel?'],
+    destructive: false,
+  },
+  say: {
+    label: 'Send a message in a channel',
+    permissions: ['ManageMessages'],
+    params: ['text', 'channel?'],
+    destructive: false,
+  },
+  nickname: {
+    label: 'Change a member nickname',
+    permissions: ['ManageNicknames'],
+    params: ['user', 'name'],
+    destructive: false,
+  },
+});
+
+const FLAG = {
+  ManageChannels: P.ManageChannels,
+  ManageRoles: P.ManageRoles,
+  ManageMessages: P.ManageMessages,
+  ManageNicknames: P.ManageNicknames,
+};
+
+function allowed(action, member, { isOwner = false } = {}) {
+  const spec = ACTIONS[action];
+  if (!spec) return { ok: false, reason: `Action \`${action}\` allowlist me nahi hai.` };
+  if (isOwner) return { ok: true, spec };
+  const missing = spec.permissions.filter((name) => !member?.permissions?.has?.(FLAG[name]));
+  if (missing.length) return { ok: false, reason: `Tumhare paas ${missing.join(', ')} nahi hai.` };
+  return { ok: true, spec };
+}
+
+function cleanName(value, max = 60) {
+  return String(value || '').replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().slice(0, max);
+}
+
+/** Execute one action. Returns { ok, message } — never throws to the caller. */
+async function run(action, params, ctx, { isOwner = false } = {}) {
+  const gate = allowed(action, ctx.member, { isOwner });
+  if (!gate.ok) return { ok: false, message: gate.reason };
+
+  const guild = ctx.guild;
+  const me = guild?.members?.me;
+  const p = params || {};
+
+  const botMissing = gate.spec.permissions.filter((name) => !me?.permissions?.has?.(FLAG[name]));
+  if (botMissing.length) return { ok: false, message: `Mere paas ${botMissing.join(', ')} permission nahi hai.` };
+
+  try {
+    switch (action) {
+      case 'channel_create': {
+        const name = cleanName(p.name, 90).replace(/\s+/g, '-').toLowerCase();
+        if (!name) return { ok: false, message: 'Channel ka naam batao.' };
+        const type = /voice|vc/i.test(String(p.type || '')) ? ChannelType.GuildVoice : ChannelType.GuildText;
+        const channel = await guild.channels.create({ name, type, reason: `AI action by ${ctx.author.tag}` });
+        db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:channel_create', reason: name });
+        return { ok: true, message: `Channel ban gaya: ${channel}`, ref: channel.id };
+      }
+      case 'channel_delete': {
+        const query = cleanName(p.name, 90).replace(/^#/, '').toLowerCase().replace(/\s+/g, '-');
+        const channel = guild.channels.cache.find((entry) => entry.name?.toLowerCase() === query);
+        if (!channel) return { ok: false, message: `\`${query}\` naam ka channel nahi mila.` };
+        if (!p.confirm) return { ok: false, message: `Confirm chahiye: dobara likho "confirm" ke saath.` };
+        await channel.delete(`AI action by ${ctx.author.tag}`);
+        db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:channel_delete', reason: query });
+        return { ok: true, message: `Channel delete ho gaya: #${query}` };
+      }
+      case 'role_create': {
+        const name = cleanName(p.name, 90);
+        if (!name) return { ok: false, message: 'Role ka naam batao.' };
+        const role = await guild.roles.create({ name, reason: `AI action by ${ctx.author.tag}` });
+        db.recordAction({ guildId: guild.id, userId: role.id, moderatorId: ctx.author.id, action: 'ai:role_create', reason: name });
+        return { ok: true, message: `Role ban gaya: ${role}`, ref: role.id };
+      }
+      case 'role_rename': {
+        const role = await ctx.roleArg(0);
+        const target = role || guild.roles.cache.find((entry) => entry.name.toLowerCase() === String(p.role || '').toLowerCase());
+        const name = cleanName(p.name || p.newName, 90);
+        if (!target || !name) return { ok: false, message: 'Role aur naya naam batao.' };
+        if (target.position >= (me?.roles?.highest?.position ?? 0)) return { ok: false, message: 'Wo role mere top role se upar hai.' };
+        await target.setName(name, `AI action by ${ctx.author.tag}`);
+        db.recordAction({ guildId: guild.id, userId: target.id, moderatorId: ctx.author.id, action: 'ai:role_rename', reason: name });
+        return { ok: true, message: `Role rename ho gaya: **${name}**` };
+      }
+      case 'role_add':
+      case 'role_remove': {
+        const member = await ctx.memberFor(0);
+        const role = (await ctx.roleArg(1)) || guild.roles.cache.find((entry) => entry.name.toLowerCase() === String(p.role || '').toLowerCase());
+        if (!member || !role) return { ok: false, message: 'Member aur role dono batao.' };
+        if (role.position >= (me?.roles?.highest?.position ?? 0)) return { ok: false, message: 'Wo role mere top role se upar hai.' };
+        if (action === 'role_add') await member.roles.add(role, `AI action by ${ctx.author.tag}`);
+        else await member.roles.remove(role, `AI action by ${ctx.author.tag}`);
+        db.recordAction({ guildId: guild.id, userId: member.id, moderatorId: ctx.author.id, action: `ai:${action}`, reason: role.name });
+        return { ok: true, message: `${action === 'role_add' ? 'Role diya' : 'Role hataya'}: ${role} → ${member.user.tag}` };
+      }
+      case 'slowmode': {
+        const seconds = Math.max(0, Math.min(21600, Number(p.seconds) || 0));
+        const channel = (await ctx.channelArg(1)) || ctx.channel;
+        if (!channel?.setRateLimitPerUser) return { ok: false, message: 'Text channel batao.' };
+        await channel.setRateLimitPerUser(seconds, `AI action by ${ctx.author.tag}`);
+        db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:slowmode', reason: `${seconds}s` });
+        return { ok: true, message: `Slowmode ${seconds}s set: ${channel}` };
+      }
+      case 'say': {
+        const channel = (await ctx.channelArg(1)) || ctx.channel;
+        const text = String(p.text || '').slice(0, 2000);
+        if (!channel?.isTextBased?.() || !text) return { ok: false, message: 'Channel aur text batao.' };
+        await channel.send({ content: text, allowedMentions: { parse: [] } });
+        return { ok: true, message: `Message bhej diya: ${channel}` };
+      }
+      case 'nickname': {
+        const member = await ctx.memberFor(0);
+        const name = cleanName(p.name, 32);
+        if (!member || !name) return { ok: false, message: 'Member aur nickname batao.' };
+        await member.setNickname(name, `AI action by ${ctx.author.tag}`);
+        return { ok: true, message: `Nickname set: ${member.user.tag} → ${name}` };
+      }
+      default:
+        return { ok: false, message: `Action \`${action}\` support nahi hai.` };
+    }
+  } catch (error) {
+    return { ok: false, message: `Discord ne refuse kiya: ${error?.message || error}` };
+  }
+}
+
+module.exports = { ACTIONS, FLAG, allowed, run, cleanName };

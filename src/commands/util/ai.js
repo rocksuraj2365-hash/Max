@@ -152,6 +152,8 @@ const CAPABILITIES = [
   'Tools ko seedhe natural language ya `!ai <kaam>` se use karne ka tareeqa samjhao. Channel chat ko `!ai channel chat on/off/status` se current channel me configure kiya ja sakta hai.',
   ...TOOLS.map((tool) => `- ${tool.title} (${tool.count}): ${tool.list}. Kaun: ${tool.who}. Example: ${tool.use.join(' | ')}`),
   'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`, `!ai channel chat on/off/status`.',
+  'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
+  'Discord tool actions are limited to channel_create, role_create, slowmode and say. The caller and MAX bot permissions are checked on every action; never claim success after a failed tool result.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
   'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
   '"main text AI hu" kabhi mat bolo.',
@@ -623,7 +625,7 @@ module.exports = {
       fields: sources.length
         ? [{ name: 'Sources', value: sources.slice(0, 5).map((entry, index) => `[${index + 1}] ${cut(entry.title, 60)} — ${entry.url}`).join('\n') }]
         : [],
-      footer: 'Max AI • Developed By @notmaxxz • reply karke aage baat karo',
+      footer: `Max AI • Developed By @notmaxxz • ${result.toolsUsed ? `${result.toolsUsed} tool(s) used` : 'reply karke aage baat karo'}`,
     });
 
     const sent = await ctx.reply(payload);

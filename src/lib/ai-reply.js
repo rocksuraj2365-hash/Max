@@ -25,7 +25,7 @@ function isCommand(message, client) {
   const prefix = process.env.PREFIX || '!';
   if (!content) return false;
   if (content.startsWith(prefix) || new RegExp(`^<@!?\\d+>\\s*`).test(content)) return true;
-  const first = content.split(/\\s+/, 1)[0].toLowerCase();
+  const first = content.split(/\s+/, 1)[0].toLowerCase();
   return Boolean(client?.commands?.has?.(first) || client?.aliases?.has?.(first));
 }
 

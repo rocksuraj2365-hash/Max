@@ -32,6 +32,7 @@ module.exports = {
           { name: 'Servers', value: String(ctx.client.guilds.cache.size) },
           { name: 'Commands', value: String(ctx.client.commands.size) },
         ],
+        emojiKey: 'max_star',
         footer: `Node ${process.version} • discord.js ${require('discord.js').version}`,
         thumbnail: ctx.client.user?.displayAvatarURL?.({ size: 128 }) || null,
       }),

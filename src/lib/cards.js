@@ -93,6 +93,18 @@ function isImageUrl(value) {
  * fields -> footer -> buttons. Every string is bounded, so hostile input cannot
  * exceed Discord's component limits.
  */
+/**
+ * Discord has no font-size API. `size:'large'` renders the body as `###` headings, which the
+ * client draws ~1.5x larger than normal text — the closest thing to a bigger font.
+ */
+function enlarge(body, factor = '###') {
+  return String(body)
+    .split('\n')
+    .map((line) => (line.trim() ? `${factor} ${line.replace(/^#+\s*/, '')}` : line))
+    .join('\n')
+    .slice(0, MAX_CONTENT);
+}
+
 function card({
   tone = 'info',
   title = 'MAX',
@@ -105,6 +117,7 @@ function card({
   accent = null,
   emojiKey = null,
   toneIcon = true,
+  size = 'normal',
 } = {}) {
   const icons = emojiSet();
   const safeTone = isTone(tone) ? tone : 'info';
@@ -131,21 +144,22 @@ function card({
 
   // Heading + body + thumbnail live together in one Section so the image sits
   // next to the text instead of pushing it down.
+  const bodyText = size === 'large' ? enlarge(body) : body;
   const hasThumb = isImageUrl(thumbnail);
   if (hasThumb) {
     const section = new SectionBuilder();
     if (heading) section.addTextDisplayComponents(text(`## ${cut(heading, 240)}`));
-    if (body) section.addTextDisplayComponents(text(body));
+    if (bodyText) section.addTextDisplayComponents(text(bodyText));
     try {
       section.setThumbnailAccessory(new ThumbnailBuilder().setURL(thumbnail));
       container.addSectionComponents(section);
     } catch {
       if (heading) container.addTextDisplayComponents(text(`## ${cut(heading, 240)}`));
-      if (body) container.addTextDisplayComponents(text(body));
+      if (bodyText) container.addTextDisplayComponents(text(bodyText));
     }
   } else {
     if (heading) container.addTextDisplayComponents(text(`## ${cut(heading, 240)}`));
-    if (body) container.addTextDisplayComponents(text(body));
+    if (bodyText) container.addTextDisplayComponents(text(bodyText));
   }
 
   for (const field of fields) {
@@ -199,6 +213,7 @@ module.exports = {
   text,
   bar,
   bullets,
+  enlarge,
   fieldIcon,
   FIELD_ICONS,
   isImageUrl,

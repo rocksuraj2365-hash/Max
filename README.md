@@ -1,0 +1,173 @@
+# MAX — Discord moderation bot
+
+A complete, self-hosted moderation bot for Discord: **1000 moderation commands**, slash **and**
+prefix, Components V2 cards with **animated custom emoji**, automod, anti-nuke, warning history,
+configurable logging and a real test harness.
+
+- **Runtime:** Node.js 20+, discord.js v14, CommonJS
+- **Storage:** SQLite (`better-sqlite3`) with an automatic JSON-file fallback
+- **UI:** Components V2 only (`MessageFlags.IsComponentsV2`) — no legacy embeds
+- **Tests:** `npm run verify` — 1,229 checks, no live Discord needed
+
+> **Why 100 slash and 900 prefix-only?** Discord caps an app at **100 chat-input commands per
+> scope**. That is a hard API limit, not a design choice. All 1000 commands work as prefix
+> commands (`!warn-spam @user`); the highest-priority 100 also get a slash command. The registry
+> enforces the cap and `npm run deploy` refuses to register more than 100.
+
+## Quick start
+
+```bash
+npm install
+cp .env.example .env          # fill DISCORD_TOKEN and CLIENT_ID
+npm run deploy                # register slash commands
+npm start                     # or: node --env-file=.env index.js
+```
+
+`npm install` installs `better-sqlite3` as an optional dependency. If it cannot build on your
+host, MAX logs one line and uses `data/max.json` instead — every feature still works.
+
+### Environment
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DISCORD_TOKEN` | yes | Bot token |
+| `CLIENT_ID` | yes | Application ID (used by `npm run deploy`) |
+| `GUILD_ID` | no | Register commands to one server instantly (dev) |
+| `PREFIX` | no | Prefix commands (default `!`) |
+| `DATABASE_PATH` | no | SQLite path (default `./data/max.sqlite`) |
+| `EMOJI_<KEY>` | no | Emoji ID **or** a full tag `<a:name:id>`; Unicode fallback when empty |
+| `EMOJI_<KEY>_ANIMATED` | no | `1`/`0` to force animated/static (animated is the default for `ok`, `error`, `ban`, `kick`, `timeout`, `shield`, `spark`, `loading`) |
+| `COMMAND_DEBUG` | no | `1` logs per-command timing |
+
+### Required bot setup
+
+1. **Intents** — Message Content, Server Members and Moderation are required; enable all three in
+   the Developer Portal.
+2. **Permissions** — Ban Members, Kick Members, Moderate Members, Manage Messages, Manage Channels,
+   Manage Roles, View Channels, Send Messages, Embed Links (for cards), Read Message History.
+3. **Role position** — move the MAX role **above** every role it must moderate. Discord enforces
+   role hierarchy regardless of the Administrator permission.
+4. **Logging** — run `/setlog modlog #mod-log` (and optionally `joinlog`, `leavelog`,
+   `messagelog`, `automodlog`).
+
+## The 1000 commands
+
+| Family | Count | Example | Behaviour |
+|---|---|---|---|
+| Warning rules | 120 | `!warn-spam @user` | `/warn` with a preset rule text, counted and logged |
+| Ban reasons | 120 | `!ban-raid @user` | `/ban` with a preset reason |
+| Kick reasons | 100 | `!kick-inactivity @user` | `/kick` with a preset reason |
+| Mute (10m) rules | 100 | `!mute-caps @user` | `/timeout` 10m with a preset rule |
+| Unban reasons | 60 | `!unban-appeal-accepted <id>` | `/unban` with a preset reason |
+| Timeout presets | 147 | `!timeout-45m @user` | 1–99 minutes and 1–48 hours |
+| Purge presets | 200 | `!purge-50` / `!purgeuser-25 @user` | Pre-confirmed bulk delete |
+| Slowmode presets | 120 | `!slowmode-30` | 1–120 seconds |
+| Automod switches | 18 | `!automod-spam-off` | Per-module on / off / status |
+| Case tools | 2 | `!case-list` / `!modstats` | Paginated case log, 7-day activity |
+| Curated commands | 13 | `/ban`, `/lockdown`, `/help` | Full commands with arguments |
+
+**Every generated command is a preset over a curated command** (`src/generated/handlers.js`), so a
+preset can never skip a permission check, a role-hierarchy check or a case record. Nothing is
+duplicated, and there is exactly one implementation of each destructive action.
+
+`!help` paginates all 1000 (8 per page, 125 pages) with category filters and free-text search.
+
+## Curated commands
+
+| Command | Permission | What it does |
+|---|---|---|
+| `/ban <user> [reason] [delete_days]` | Ban Members | Bans, DMs the member, records a case, logs it |
+| `/unban <user_id> [reason]` | Ban Members | Lifts a ban by ID (banned users are not members) |
+| `/kick <user> [reason]` | Kick Members | Kicks with hierarchy checks and a log entry |
+| `/timeout <user> <duration> [reason]` | Moderate Members | `30s`/`10m`/`2h`/`1d`/`1w`, max 28 days |
+| `/warn <user> <reason>` | Moderate Members | Permanent warning, optional auto-timeout escalation |
+| `/warnings <user>` | Moderate Members | Paginated history with buttons |
+| `/purge <amount> [user] [reason] [confirm]` | Manage Messages | Bulk delete; `confirm:true` required above 50 |
+| `/slowmode <seconds> [reason]` | Manage Channels | 0–21600 seconds |
+| `/lockdown <on\|off> [channel\|guild] [reason] [confirm]` | Manage Channels | Freezes channels and restores the exact previous overwrites |
+| `/automod [module] [enabled] [threshold] [action]` | Manage Server | Spam, link, invite, caps, mentions, duplicate |
+| `/setlog <type> <channel> [clear]` | Manage Server | Routes each log type |
+| `/help [command]`, `/ping` | everyone | Discovery and health |
+
+Prefix equivalents work everywhere (`!ban @user spam`), with quoted reasons supported.
+
+## How it is built
+
+```
+index.js                     boot: client, intents, loaders, graceful shutdown
+src/config/colors.js         one palette (ok/error/warn/info/mod/neutral)
+src/config/emojis.js         custom emoji registry with Unicode fallback
+src/lib/cards.js             the single Components V2 card shape
+src/lib/context.js           one context for slash + prefix, typed accessors
+src/lib/runner.js            guards (permissions, guild-only) + timing + error path
+src/lib/errors.js            friendly card to the user, full stack to the console
+src/lib/db.js                SQLite/JSON storage: config, warnings, mod actions
+src/lib/permissions.js       role-hierarchy and permission checks
+src/lib/modlog.js            log channels; logging never breaks the action
+src/lib/pagination.js        page maths + buttons whose custom_id carries the page
+src/lib/slash.js             declarative options -> slash payload
+src/commands/**              one command per file, one concern per module
+src/events/**                ready, interactions, messages, member/message logs, audit log
+src/handlers/automod.js      pure `evaluate()` + rate tracker + action executor
+src/handlers/antinuke.js     audit-log burst detection (alert by default)
+src/generated/catalog.js     500 real rules/reasons (120 warn, 120 ban, 100 kick, 100 mute, 60 unban)
+src/generated/handlers.js    preset wrappers that re-run a curated command
+src/generated/registry.js    builds 987 commands, enforces the 100-slash budget
+src/generated/extras.js      case-list and modstats
+src/lib/commands.js          curated + generated merge, collision + budget checks
+scripts/verify.js            the test harness (1,229 checks)
+```
+
+Design rules that are enforced by the code:
+
+- **One error path.** `runCommand` catches everything; expected user errors never print a stack.
+- **One card shape.** Every reply is built by `card()` so branding cannot drift.
+- **Storage only through `src/lib/db.js`.** No SQL from user input; all values bounded.
+- **Hierarchy before destruction.** `hierarchyError()` runs before ban/kick/timeout/warn.
+- **Mass actions need confirmation.** Purge above 50 and whole-server lockdown require `confirm:true`.
+
+## Testing
+
+```bash
+npm run verify
+```
+
+The harness syntax-checks every file, loads all 1000 commands and every event, asserts the exactly
+100-slash / 900-prefix split, validates every slash payload and every card tone through the
+discord.js builders (invalid CV2 throws there), unit-tests durations, permissions, automod decisions,
+pagination and both storage backends, renders animated emoji tags, pages the 1000-command help, and
+drives presets end to end: `warn-spam` records a warning, `automod-spam-off` writes the setting,
+`purge-25` runs the pre-confirmed purge, `/ban` issues the ban and logs the case, `/warn` escalates.
+
+## Animated custom emoji
+
+Cards render whatever `EMOJI_<KEY>` resolves to, animated included:
+
+```bash
+EMOJI_OK=123456789012345678          # -> <a:max_ok:123456789012345678> (animated by default)
+EMOJI_BAN=123456789012345678
+EMOJI_BAN_ANIMATED=0                 # force static
+EMOJI_WARN='<a:my_warn:111111111111111111>'   # full tag wins, name and animation preserved
+```
+
+A bad ID falls back to Unicode, so a wrong environment value degrades instead of printing a broken
+tag. The bot needs access to the emoji (it must be in a server that has it, or it must be an
+application emoji); Discord silently drops a tag the bot cannot see.
+
+## Known limits
+
+- **No AI assistant or web search yet.** Those need a provider key in Settings → Secrets and are
+  deliberately not stubbed — a fake answer is worse than no feature.
+- Anti-nuke is **alert-only by default**; `antinuke.action=punish` strips roles and is opt-in.
+- Automod state (spam/duplicate counters) is in memory, so a restart clears the windows.
+- Bulk delete cannot remove messages older than 14 days — Discord's limit, surfaced in the card.
+- No dashboard; configuration is commands only.
+- 900 of the 1000 commands are prefix-only because of Discord's 100-slash cap; they cannot be
+  invoked as `/…` no matter what the configuration says.
+
+## Next actions after deploying
+
+1. Set `DISCORD_TOKEN` / `CLIENT_ID`, run `npm run deploy`.
+2. Enable the three privileged intents in the Developer Portal.
+3. Move the bot role above moderator roles.
+4. `/setlog modlog #mod-log` and `/automod` to review the module defaults (invites are on).

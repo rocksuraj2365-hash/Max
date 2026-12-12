@@ -11,13 +11,14 @@ module.exports = {
   description: 'Remove a member from the server',
   category: 'moderation',
   aliases: ['k', 'kk', 'boot'],
-  usage: '<user> [reason]',
+  usage: '<user> [reason] [dm]',
   guildOnly: true,
   userPermissions: [PermissionsBitField.Flags.KickMembers],
   botPermissions: [PermissionsBitField.Flags.KickMembers],
   options: [
     { type: 'user', name: 'user', description: 'Member to kick', required: true },
     { type: 'string', name: 'reason', description: 'Why they are being kicked', required: false, maxLength: 400 },
+    { type: 'boolean', name: 'dm', description: 'DM the member the reason before kicking (default: yes)', required: false },
   ],
 
   async execute(ctx) {
@@ -27,6 +28,7 @@ module.exports = {
     if (!member) return ctx.reply(err('Not a member', `**${user.tag}** is not in this server.`));
 
     const reason = ctx.string(1) || ctx.rest(1) || 'No reason provided';
+    const dm = ctx.bool(2, true);
     const blocked = hierarchyError({
       actor: ctx.member,
       target: member,
@@ -36,10 +38,12 @@ module.exports = {
     });
     if (blocked) return ctx.reply(err('Cannot kick that member', blocked));
 
-    const dmSent = await user
-      .send(warn(`You were kicked from ${ctx.guild.name}`, `**Reason** ${reason}`))
-      .then(() => true)
-      .catch(() => false);
+    const dmSent = !dm
+      ? false
+      : await user
+          .send(warn(`You were kicked from ${ctx.guild.name}`, `**Reason** ${reason}`))
+          .then(() => true)
+          .catch(() => false);
 
     try {
       await member.kick(`${ctx.author.tag}: ${reason}`);
@@ -65,7 +69,7 @@ module.exports = {
         target: user,
         moderator: ctx.author,
         reason,
-        extra: [`**Case** #${caseId}`, `**DM delivered** ${dmSent ? 'yes' : 'no'}`],
+        extra: [`**Case** #${caseId}`, `**DM** ${dm ? (dmSent ? 'delivered' : 'failed') : 'disabled'}`],
       }),
     );
 

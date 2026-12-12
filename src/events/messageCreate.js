@@ -3,6 +3,7 @@
 const { runCommand } = require('../lib/runner');
 const { parseArgs } = require('../lib/args');
 const automod = require('../handlers/automod');
+const noprefix = require('../lib/noprefix');
 
 function prefixFor() {
   return process.env.PREFIX || '!';
@@ -38,7 +39,16 @@ module.exports = {
     });
 
     const prefix = prefixFor();
-    const parsed = parseCommand(message.content, client, prefix);
+    let parsed = parseCommand(message.content, client, prefix);
+
+    // No-prefix access: the first word is the command name, nothing before it.
+    if (!parsed && noprefix.canUse(message.guild.id, message.author.id)) {
+      const [first, ...tail] = String(message.content || '').trim().split(/\s+/);
+      const candidate = (first || '').toLowerCase();
+      const known = client.commands.has(candidate) || client.aliases.has(candidate);
+      if (known) parsed = { name: candidate, rest: tail.join(' ') };
+    }
+
     if (!parsed) return;
 
     const command = client.commands.get(parsed.name) || client.commands.get(client.aliases.get(parsed.name));

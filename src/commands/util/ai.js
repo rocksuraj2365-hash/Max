@@ -106,9 +106,12 @@ module.exports = {
           fields: [
             {
               name: 'Web search',
-              value: which
-                ? `${which} ${keyOk ? 'key set' : 'key looks wrong'}${live ? ` • live test: ${live}` : ''}`
-                : 'off — `TAVILY_API_KEY` daalo (free)',
+              value: which === 'keyless'
+                ? 'keyless (no key needed, IP-capped)'
+                : which
+                  ? `${which} ${keyOk ? 'key set' : 'key looks wrong'}${live ? ` • live test: ${live}` : ''}`
+                  : 'off'
+                : 'keyless Firecrawl — key ke bina chalta hai (IP-capped)',
             },
             { name: 'Your usage today', value: `${used}/${dailyLimit(ctx.guildId)} — ${bar((used / dailyLimit(ctx.guildId)) * 100)}` },
             { name: 'Threads', value: `${threads.count()} reply threads live` },

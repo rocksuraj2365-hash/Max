@@ -603,6 +603,17 @@ async function main() {
     assert.strictEqual(ops.extractArg('dns discord.com'), 'discord.com');
   });
 
+  check('a build request can never be mistaken for a delete', async () => {
+    const command = commands.get('ai');
+    assert.strictEqual(command.quickIntent('bana do'), null);
+    assert.strictEqual(command.quickIntent('command delete karo rulesay').intent, 'delete');
+    const builder = require('../src/lib/command-builder');
+    const fake = { guild: { id: 'g-x' } };
+    const reply = await builder.deleteCommand(fake, 'bana');
+    assert.match(JSON.stringify(reply), /Kaunsi command/);
+    assert.ok(!/exists nahi karta/.test(JSON.stringify(reply)), 'must not claim a missing command for a verb');
+  });
+
   check('removed commands are tombstoned, not loaded', () => {
     assert.ok(!commands.has('makecmd'), 'makecmd should not be loaded');
     const stub = require('../src/commands/config/makecmd');

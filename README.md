@@ -82,11 +82,19 @@ MAX exposes an evidence-based `verify_result` function to Groq tool calling:
 
 The tool reports `PASS`, `FAIL` or `UNVERIFIED` with the checks and evidence. A passing uptime/API check is **not** a security audit. The existing HTTPS fetch restrictions still apply.
 
-### Shell prototype boundary
+### Per-user workspace service
 
-The current `sandbox/terminal.py` and `src/lib/pyterm.js` intentionally provide a small allowlisted utility runner, not an unrestricted Linux shell. They do not provide arbitrary Bash, user-controlled Python/Node execution, `sudo`, `apt`, or unrestricted network access.
+MAX can connect to the separate Docker service in `shell-service/` through `MAX_SHELL_URL` and `MAX_SHELL_TOKEN`.
 
-Do not expose arbitrary scripts to the Discord bot process: it holds the bot token and other host secrets. A proper multi-user shell requires a separate sandbox runtime with OS-level isolation per user, strict resource/network limits, and persistent storage. Render Free's shared web-service filesystem and runtime do not provide those guarantees. The current prototype must not claim that arbitrary code execution, package installation, persistent workspaces, or 24/7 availability are available.
+- Each Discord user's workspace is keyed by their Discord ID and has independent files.
+- MAX can list, read, write and create workspace files, check Python/Node syntax, inspect Git status and query installed tool versions.
+- The image includes Node/npm, Python 3/pip, Git, curl, Bash and common Linux utilities.
+- The API uses bearer-token authentication, fixed command allowlists, path traversal/symlink checks, file/workspace quotas and request rate limits.
+- Set `MAX_SHELL_URL` and `MAX_SHELL_TOKEN` on the FadeHost bot service. Set the matching `SHELL_API_TOKEN` on the separate Render service.
+
+**Important limits:** this is a restricted workspace API, not an unrestricted terminal. It does not run arbitrary Python/Node scripts or arbitrary Bash commands, and does not permit runtime `apt`, `pip install`, `npm install` or sudo. Those features need a stronger isolated execution worker per user. Render Free has an ephemeral filesystem, sleeps when idle and does not provide persistent disks, so workspace files may disappear after restarts/redeploys/sleep. No 24/7 or persistent storage guarantee is made.
+
+Never put the bot token or Groq key in the workspace service. The bot communicates with it using a separate high-entropy bearer token.
 
 ## The 1000 commands
 

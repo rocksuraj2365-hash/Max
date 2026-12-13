@@ -800,13 +800,13 @@ async function main() {
     const writer = require('../src/lib/repo-writer');
     assert.strictEqual(writer.safePath('sandbox/demo.py'), 'sandbox/demo.py');
     assert.strictEqual(writer.safePath('docs/x.md'), 'docs/x.md');
-    assert.strictEqual(writer.safePath('src/lib/db.js'), null);
+    assert.strictEqual(writer.safePath('src/lib/owners.js'), null);
     assert.strictEqual(writer.safePath('sandbox/../src/x.js'), null);
     const noToken = await writer.writeFile({ path: 'sandbox/a.py', content: 'print(1)', env: {} });
     assert.strictEqual(noToken.reason, 'no-token');
     const secret = await writer.writeFile({ path: 'sandbox/a.py', content: 'DISCORD_TOKEN=abc', env: { GITHUB_TOKEN: 'x' } });
     assert.strictEqual(secret.reason, 'secret-in-content');
-    const badPath = await writer.writeFile({ path: 'src/index.js', content: 'x', env: { GITHUB_TOKEN: 'x' } });
+    const badPath = await writer.writeFile({ path: 'src/lib/owners.js', content: 'x', env: { GITHUB_TOKEN: 'x' } });
     assert.strictEqual(badPath.reason, 'path-not-allowed');
   });
 

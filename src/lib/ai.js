@@ -102,7 +102,7 @@ function toolExecutionFallback(results, model, offered, failure = null) {
       failureLine,
       'Actual tool results:',
       lines.join('\n\n'),
-    ].filter(Boolean).join('\\n\\n'),
+    ].filter(Boolean).join('\n\n'),
     model,
     toolsUsed: results.length,
     toolsOffered: offered,
@@ -137,7 +137,7 @@ async function completeAfterTools({ messages, models, nextModelIndex, base, key,
       const answer = typeof message.content === 'string'
         ? message.content
         : Array.isArray(message.content)
-          ? message.content.map((part) => part?.text || '').join('\\n')
+          ? message.content.map((part) => part?.text || '').join('\n')
           : '';
       if (answer.trim()) {
         return { ok: true, text: answer.trim(), model: payload.model || model, toolsUsed: toolResults.length, toolsOffered: offered, recovered: true };
@@ -147,7 +147,7 @@ async function completeAfterTools({ messages, models, nextModelIndex, base, key,
       lastError = { status: 'network', detail: String(error?.message || error).slice(0, 240), model };
     }
   }
-  return toolExecutionFallback(toolResults, originalModel, offered, lastError);
+  return toolExecutionFallback(toolResults, originalModel, offered, lastError ? { reason: lastError.reason || (typeof lastError.status === 'number' ? `http-${lastError.status}` : String(lastError.status || 'provider-error')), detail: lastError.detail } : null);
 }
 
 async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800, tools = [], executeTool = null, maxToolCalls = 4, toolChoice = 'auto' } = {}) {
@@ -192,7 +192,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       } catch (error) {
         const timedOut = error?.name === 'TimeoutError' || /timeout/i.test(String(error?.message));
         lastFailure = { ok: false, reason: timedOut ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 300), model };
-        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length, lastFailure);
+        if (executedTools) return completeAfterTools({ messages, models, nextModelIndex: models.indexOf(model) + 1, base, key, temperature, maxTokens, toolResults, offered: tools.length, originalModel: model, providerError: lastFailure });
         break;
       }
 
@@ -209,7 +209,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
         lastFailure = { ok: false, reason: 'http-' + res.status, detail, model };
         // Try the next configured model for transient provider failures. Once a tool
         // has run, stop rather than replaying a possibly state-changing operation.
-        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length, lastFailure);
+        if (executedTools) return completeAfterTools({ messages, models, nextModelIndex: models.indexOf(model) + 1, base, key, temperature, maxTokens, toolResults, offered: tools.length, originalModel: model, providerError: lastFailure });
         if (modelProblem || transientProviderError) break;
         return lastFailure;
       }
@@ -219,7 +219,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
         payload = await res.json();
       } catch {
         lastFailure = { ok: false, reason: 'bad-json', model };
-        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length, lastFailure);
+        if (executedTools) return completeAfterTools({ messages, models, nextModelIndex: models.indexOf(model) + 1, base, key, temperature, maxTokens, toolResults, offered: tools.length, originalModel: model, providerError: lastFailure });
         break;
       }
 
@@ -271,7 +271,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       const answer = textValue || message.reasoning;
       if (!answer || typeof answer !== 'string') {
         lastFailure = { ok: false, reason: 'empty-answer', model };
-        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length, lastFailure);
+        if (executedTools) return completeAfterTools({ messages, models, nextModelIndex: models.indexOf(model) + 1, base, key, temperature, maxTokens, toolResults, offered: tools.length, originalModel: model, providerError: lastFailure });
         break;
       }
       finished = true;

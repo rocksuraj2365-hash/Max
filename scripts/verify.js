@@ -79,6 +79,31 @@ async function main() {
     });
   }
 
+  // ---------------------------------------------------------- verification tool
+  section('Evidence-based verification');
+  const verification = require('../src/lib/verification');
+  check('website verification passes only for an expected 2xx response', () => {
+    const result = verification.evaluateHttp({ type: 'website', status: 200, url: 'https://example.test', text: 'ready' });
+    assert.strictEqual(result.status, 'PASS');
+    assert.ok(result.checks.some((item) => item.name === 'HTTP status' && item.status === 'PASS'));
+  });
+  check('expected content mismatch fails verification', () => {
+    const result = verification.evaluateHttp({ type: 'website', status: 200, text: 'homepage', expectedText: 'dashboard' });
+    assert.strictEqual(result.status, 'FAIL');
+  });
+  check('API verification rejects invalid JSON', () => {
+    const result = verification.evaluateHttp({ type: 'api', status: 200, contentType: 'application/json', text: '{bad json}' });
+    assert.strictEqual(result.status, 'FAIL');
+  });
+  check('API verification checks JSON content type and parseability', () => {
+    const result = verification.evaluateHttp({ type: 'api', status: 200, contentType: 'application/json', text: '{"ok":true}' });
+    assert.strictEqual(result.status, 'PASS');
+  });
+  await checkAsync('unsupported verification types remain UNVERIFIED', async () => {
+    const result = await verification.verifyTarget({ type: 'shell', target: 'anything' });
+    assert.strictEqual(result.status, 'UNVERIFIED');
+  });
+
   // --------------------------------------------------------------- modules
   section('Module wiring');
   const { loadAllCommands } = require('../src/lib/commands');

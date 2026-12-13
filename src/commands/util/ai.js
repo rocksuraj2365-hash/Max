@@ -306,7 +306,7 @@ function fallbackAction(text) {
     if (userMention && newName) return { action: 'nickname', params: { user: userMention, name: newName } };
     return null;
   }
-  if (!informational && /(bhej|bhejo|send|post)\b/.test(t) && /channel|me\b/.test(t)) return { intent: 'act' };
+  if (/(bhej|bhejo|send|post)/.test(t)) {
     const parts = raw.split(/[:：]/);
     const text2 = (parts.length > 1 ? parts.slice(1).join(':') : raw.replace(/^.*?\b(bhej\w*|send|post)\b\s*/i, '')).trim();
     return { action: 'say', params: { text: text2.slice(0, 500) } };

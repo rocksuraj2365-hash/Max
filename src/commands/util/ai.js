@@ -384,7 +384,7 @@ const AI_FUNCTION_TOOLS = [
 function userExplicitlyConfirmed(text) {
   const value = String(text || '').trim();
   if (/\b(?:don['’]?t|dont|do not|without|no)\b.{0,24}\bconfirm\b|\bconfirm\b.{0,24}\b(?:not|isn['’]?t|isnt|is not|unnecessary)\b/i.test(value)) return false;
-  return /\bconfirm\b/i.test(value);
+  return /\bconfirm\b/i.test(value) && /\b(?:delete|remove|erase|revoke)\b/i.test(value);
 }
 
 function externalToolsAllowed(ctx) {
@@ -561,6 +561,7 @@ async function deliverWorkspaceFile(ctx, relativePath) {
 
 module.exports = {
   promptFromContext,
+  userExplicitlyConfirmed,
   WORKSPACE_INTENTS,
   name: 'ai',
   description: 'Ask MAX anything — !ai <question> (reply to continue)',

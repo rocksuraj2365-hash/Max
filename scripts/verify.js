@@ -179,6 +179,14 @@ async function main() {
     assert.ok(names.includes('owner_github_read'));
     assert.ok(names.includes('owner_github_write'));
   });
+  check('destructive confirmation requires an action and rejects negated confirmation', () => {
+    const command = require('../src/commands/util/ai');
+    assert.strictEqual(command.userExplicitlyConfirmed('remove role Moderator confirm'), true);
+    assert.strictEqual(command.userExplicitlyConfirmed('delete workspace file demo.py, confirm'), true);
+    assert.strictEqual(command.userExplicitlyConfirmed('do not confirm the role removal'), false);
+    assert.strictEqual(command.userExplicitlyConfirmed('confirm that you understand'), false);
+  });
+
   check('persisted AI reply history is bounded by turn count and characters', () => {
     const threads = require('../src/lib/ai-threads');
     const history = threads.boundedHistory([{ role: 'user', content: 'a'.repeat(9000) }, { role: 'assistant', content: 'b'.repeat(9000) }]);

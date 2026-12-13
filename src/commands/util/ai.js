@@ -97,12 +97,12 @@ function wantsLimit(text) {
 /** Fast path: obvious build/list/delete requests skip the classifier round-trip. */
 function quickIntent(text) {
   const t = String(text || '').toLowerCase();
-  const informational = /^(?:how (?:do|can|to)|what (?:is|are|does)|why|explain|tell me how|can you explain)\\b/.test(t);
+  const informational = /^(?:how (?:do|can|to)|what (?:is|are|does)|why|explain|tell me how|can you explain)\b/.test(t);
   if (/github|repo/.test(t) && /(file|code|script).*(banao|bana|create|likho|push|likh)|(banao|likho|push).*(file|code|script)/.test(t)) return { intent: 'repo' };
   if (/\b(workspace|cloud files|my workspace|node version|python version|git status|syntax check)\b/.test(t)) return { intent: 'chat' };
   if (/^(calc|hash|b64|json|uuid|rand|stats)\b/.test(t) || /\bterminal\b|run command/.test(t)) return { intent: 'terminal' };
-  if (/channel|role|slowmode|nickname/.test(t) && ACTION_VERBS.test(t)) return { intent: 'act' };
-  if (/(bhej|bhejo|send|post)\b/.test(t) && /channel|me\b/.test(t)) return { intent: 'act' };
+  if (!informational && /channel|role|slowmode|nickname/.test(t) && ACTION_VERBS.test(t)) return { intent: 'act' };
+  if (!informational && /(bhej|bhejo|send|post)\b/.test(t) && /channel|me\b/.test(t)) return { intent: 'act' };
   if (/^list\b|kitni command|commands? (list|dikhao)|custom commands? dikhao/.test(t)) return { intent: 'list' };
   if (/delete.*command|command.*delete|hata do.*command/.test(t)) return { intent: 'delete' };
   if (/(command|cmd)\b.{0,25}\b(banao|bana|bana do|create|make|likho)|^banao\b|aisa command|ek command (jo|banao)|code likh/.test(t)) return { intent: 'build' };
@@ -306,7 +306,7 @@ function fallbackAction(text) {
     if (userMention && newName) return { action: 'nickname', params: { user: userMention, name: newName } };
     return null;
   }
-  if (/(bhej|bhejo|send|post)/.test(t)) {
+  if (!informational && /(bhej|bhejo|send|post)\b/.test(t) && /channel|me\b/.test(t)) return { intent: 'act' };
     const parts = raw.split(/[:：]/);
     const text2 = (parts.length > 1 ? parts.slice(1).join(':') : raw.replace(/^.*?\b(bhej\w*|send|post)\b\s*/i, '')).trim();
     return { action: 'say', params: { text: text2.slice(0, 500) } };

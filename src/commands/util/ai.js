@@ -734,6 +734,10 @@ module.exports = {
       return ctx.reply(card({ tone: 'ok', emojiKey: 'max_ok', title: 'File created', body: `Saved ${written.path} (${written.bytes} bytes).`, footer: wantsDelivery ? 'Uploaded as a Discord attachment' : 'Private per-user workspace' }));
     }
 
+    // Defer slash interactions before the classifier/provider round-trip so slow model
+    // responses cannot exceed Discord's initial interaction acknowledgement deadline.
+    await ctx.defer(false);
+
     // The model decides what the message means: chat, build a command, list, or delete.
     const intent = await classify(prompt);
     if (!['chat', 'search'].includes(intent.intent)) {

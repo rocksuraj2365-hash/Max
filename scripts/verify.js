@@ -123,6 +123,15 @@ async function main() {
     };
     assert.strictEqual(aiCommand.promptFromContext(slashContext), 'owner verify');
   });
+  check('toolbox listing tolerates model-invented category values', () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const listTool = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'toolbox_list');
+    assert.ok(listTool);
+    assert.strictEqual(listTool.function.parameters.properties.category.enum, undefined);
+    assert.strictEqual(aiCommand.wantsTools('tools dekh'), true);
+    assert.strictEqual(aiCommand.wantsTools('tools check karna'), true);
+    assert.strictEqual(aiCommand.wantsTools('show available tools'), true);
+  });
   check('workspace natural-language intent patterns match real requests', () => {
     const { WORKSPACE_INTENTS } = require('../src/commands/util/ai');
     assert.ok(WORKSPACE_INTENTS.runPython.test('run demo.py'));

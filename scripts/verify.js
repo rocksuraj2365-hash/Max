@@ -130,11 +130,12 @@ async function main() {
   check('AI registers per-user workspace tools and restricted Python package install', () => {
     const aiCommand = require('../src/commands/util/ai');
     const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);
-    for (const name of ['workspace_command', 'workspace_list', 'workspace_read', 'workspace_write', 'workspace_mkdir']) {
+    for (const name of ['workspace_command', 'workspace_list', 'workspace_read', 'workspace_write', 'workspace_mkdir', 'workspace_run_python', 'workspace_zip', 'workspace_download']) {
       assert.ok(names.includes(name), name + ' missing');
     }
     const commandTool = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'workspace_command');
     assert.ok(commandTool.function.parameters.properties.command.enum.includes('install-python-package'));
+    assert.ok(commandTool.function.parameters.properties.command.enum.includes('run-python'));
     assert.deepStrictEqual(commandTool.function.parameters.properties.package.enum, ['requests', 'colorama', 'httpx', 'beautifulsoup4', 'python-dateutil']);
     assert.deepStrictEqual(workspaceService.allowedPythonPackages, commandTool.function.parameters.properties.package.enum);
   });
@@ -196,6 +197,66 @@ async function main() {
         else process.env[key] = saved[key];
       }
     }
+  });
+
+  await checkAsync('AI preserves completed tool results when the provider rate-limits the follow-up', async () => {
+    const aiLib = require('../src/lib/ai');
+    const keys = ['AI_API_KEY', 'AI_PROVIDER', 'AI_BASE_URL', 'AI_MODEL'];
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    const originalFetch = global.fetch;
+    let calls = 0;
+    process.env.AI_API_KEY = 'gsk_test_key';
+    process.env.AI_PROVIDER = 'groq';
+    process.env.AI_BASE_URL = 'https://ai.example.test/v1';
+    process.env.AI_MODEL = 'tool-result-test-model';
+    global.fetch = async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({
+          choices: [{ message: {
+            content: null,
+            tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'write_test', arguments: '{}' } }],
+          } }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ error: { message: 'rate limit reached' } }), {
+        status: 429, headers: { 'content-type': 'application/json' },
+      });
+    };
+    try {
+      const result = await aiLib.ask({
+        prompt: 'create a test file',
+        tools: [{ type: 'function', function: { name: 'write_test', parameters: { type: 'object', properties: {} } } }],
+        executeTool: async () => ({ ok: true, path: 'demo.py' }),
+        maxToolCalls: 2,
+      });
+      assert.strictEqual(result.ok, true);
+      assert.strictEqual(result.degraded, true);
+      assert.strictEqual(result.toolsUsed, 1);
+      assert.ok(result.text.includes('demo.py'));
+      assert.strictEqual(calls, 2);
+    } finally {
+      global.fetch = originalFetch;
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
+  check('restricted Python runner executes simple scripts and blocks host/network imports', () => {
+    const runner = path.join(ROOT, 'shell-service', 'python-runner.py');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'max-python-'));
+    const safeFile = path.join(dir, 'safe.py');
+    fs.writeFileSync(safeFile, 'import math\\nprint(math.sqrt(81))\\n');
+    const safe = spawnSync('python3', ['-I', '-S', runner, safeFile], { encoding: 'utf8', timeout: 5000 });
+    assert.strictEqual(safe.status, 0, safe.stderr || safe.stdout);
+    assert.match(safe.stdout, /9/);
+    const blockedFile = path.join(dir, 'blocked.py');
+    fs.writeFileSync(blockedFile, 'import os\\nprint("should not run")\\n');
+    const blocked = spawnSync('python3', ['-I', '-S', runner, blockedFile], { encoding: 'utf8', timeout: 5000 });
+    assert.notStrictEqual(blocked.status, 0);
+    assert.match(blocked.stdout, /Import blocked/);
   });
 
   // --------------------------------------------------------------- modules

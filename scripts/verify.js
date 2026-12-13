@@ -297,10 +297,10 @@ async function main() {
         maxToolCalls: 2,
       });
       assert.strictEqual(result.ok, true);
-      assert.strictEqual(result.degraded, true);
+      assert.strictEqual(result.recovered, true);
       assert.strictEqual(result.toolsUsed, 1);
-      assert.ok(result.text.includes('demo.py'));
-      assert.strictEqual(calls, 2);
+      assert.strictEqual(result.text, 'Recovered final answer.');
+      assert.strictEqual(calls, 3);
     } finally {
       global.fetch = originalFetch;
       for (const key of keys) {

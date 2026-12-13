@@ -145,6 +145,15 @@ async function main() {
     assert.strictEqual(aiCommand.wantsTools('tools check karna'), true);
     assert.strictEqual(aiCommand.wantsTools('show available tools'), true);
   });
+  await checkAsync('workspace deletion tool requires explicit confirmation', async () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const schema = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'workspace_delete');
+    assert.ok(schema);
+    const result = await aiCommand.runAiTool('workspace_delete', { path: 'notes.txt', confirm: false }, { author: { id: '111111111111111111' } });
+    assert.strictEqual(result.ok, false);
+    assert.match(result.error, /confirmation/i);
+  });
+
   check('workspace natural-language intent patterns match real requests', () => {
     const { WORKSPACE_INTENTS } = require('../src/commands/util/ai');
     assert.ok(WORKSPACE_INTENTS.runPython.test('run demo.py'));

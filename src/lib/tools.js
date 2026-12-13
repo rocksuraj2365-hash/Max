@@ -53,7 +53,7 @@ async function assertPublicUrl(rawUrl) {
   }
   if (url.protocol !== 'https:') return { ok: false, reason: 'https-only' };
   if (url.username || url.password) return { ok: false, reason: 'no-credentials-in-url' };
-  const hostname = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (BLOCKED_HOSTS.has(hostname)) return { ok: false, reason: 'blocked-host' };
   if (net.isIP(hostname) && isPrivateAddress(hostname)) return { ok: false, reason: 'private-address' };
   if (!net.isIP(hostname)) {
@@ -75,7 +75,7 @@ async function requestPinnedHttps(url, maxBytes) {
       method: 'GET',
       headers: { accept: 'text/html,application/json,text/plain', 'user-agent': 'MAX-Bot/1.0 (+read-only fetch)' },
       timeout: TIMEOUT_MS,
-      servername: net.isIP(url.hostname.replace(/^\\[|\\]$/g, '')) ? undefined : url.hostname.replace(/^\\[|\\]$/g, ''),
+      servername: net.isIP(url.hostname.replace(/^\[|\]$/g, '')) ? undefined : url.hostname.replace(/^\[|\]$/g, ''),
       // Resolve and validate at connection time, then pin the socket to that exact IP.
       // This closes the DNS-rebinding gap between validation and the HTTP connection.
       lookup(hostname, _options, callback) {

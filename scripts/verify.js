@@ -135,7 +135,7 @@ async function main() {
     }
     const commandTool = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'workspace_command');
     assert.ok(commandTool.function.parameters.properties.command.enum.includes('install-python-package'));
-    assert.deepStrictEqual(commandTool.function.parameters.properties.package.enum, ['requests', 'rich', 'httpx', 'beautifulsoup4', 'python-dateutil']);
+    assert.deepStrictEqual(commandTool.function.parameters.properties.package.enum, ['requests', 'colorama', 'httpx', 'beautifulsoup4', 'python-dateutil']);
     assert.deepStrictEqual(workspaceService.allowedPythonPackages, commandTool.function.parameters.properties.package.enum);
   });
 

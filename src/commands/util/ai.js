@@ -496,7 +496,7 @@ module.exports = {
 
     // Package installs are deterministic workspace operations; don't make them
     // depend on Groq classification/tool calling being available.
-    const packageInstall = prompt.match(/\\b(?:pip\\s+install|install(?:\\s+the)?\\s+(?:python\\s+)?package)\\s+([a-z0-9-]+)/i);
+    const packageInstall = prompt.match(/\b(?:pip\s+install|install(?:\s+the)?\s+(?:python\s+)?package)\s+([a-z0-9-]+)/i);
     if (packageInstall) {
       const packageName = packageInstall[1].toLowerCase();
       const installed = await shellClient.command(ctx.author.id, 'install-python-package', { package: packageName });

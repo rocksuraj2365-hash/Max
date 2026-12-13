@@ -94,7 +94,7 @@ function toolExecutionFallback(results, model, offered) {
   });
   return {
     ok: true,
-    text: 'The tool operation(s) ran, but the AI provider could not complete its follow-up response. Here are the actual results:\\n\\n' + lines.join('\\n\\n'),
+    text: 'The tool operation(s) ran, but the AI provider could not complete its follow-up response. Here are the actual results:\n\n' + lines.join('\n\n'),
     model,
     toolsUsed: results.length,
     toolsOffered: offered,

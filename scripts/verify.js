@@ -123,6 +123,15 @@ async function main() {
     };
     assert.strictEqual(aiCommand.promptFromContext(slashContext), 'owner verify');
   });
+  check('workspace natural-language intent patterns match real requests', () => {
+    const { WORKSPACE_INTENTS } = require('../src/commands/util/ai');
+    assert.ok(WORKSPACE_INTENTS.runPython.test('run demo.py'));
+    assert.ok(WORKSPACE_INTENTS.zip.test('archive'));
+    assert.ok(WORKSPACE_INTENTS.zipTarget.test('workspace'));
+    assert.ok(WORKSPACE_INTENTS.download.test('send demo.py'));
+    assert.ok(WORKSPACE_INTENTS.explicitFile.test('create file demo.py with content: print(1)'));
+    assert.ok(WORKSPACE_INTENTS.delivery.test('download'));
+  });
   check('owner GitHub tools are registered for guarded execution', () => {
     const aiCommand = require('../src/commands/util/ai');
     const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);

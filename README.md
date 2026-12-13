@@ -87,12 +87,12 @@ The tool reports `PASS`, `FAIL` or `UNVERIFIED` with the checks and evidence. A 
 MAX can connect to the separate Docker service in `shell-service/` through `MAX_SHELL_URL` and `MAX_SHELL_TOKEN`.
 
 - Each Discord user's workspace is keyed by their Discord ID and has independent files.
-- MAX can list, read, write and create workspace files, check Python/Node syntax, inspect Git status and query installed tool versions.
+- MAX can list, read, write and create workspace files, check Python/Node syntax, inspect Git status, query installed tool versions and install a small allowlist of Python packages (`requests`, `rich`, `httpx`, `beautifulsoup4`, `python-dateutil`) into that Discord user's `.python-packages` directory.
 - The image includes Node/npm, Python 3/pip, Git, curl, Bash and common Linux utilities.
 - The API uses bearer-token authentication, fixed command allowlists, path traversal/symlink checks, file/workspace quotas and request rate limits.
 - Set `MAX_SHELL_URL` and `MAX_SHELL_TOKEN` on the FadeHost bot service. Set the matching `SHELL_API_TOKEN` on the separate Render service.
 
-**Important limits:** this is a restricted workspace API, not an unrestricted terminal. It does not run arbitrary Python/Node scripts or arbitrary Bash commands, and does not permit runtime `apt`, `pip install`, `npm install` or sudo. Those features need a stronger isolated execution worker per user. Render Free has an ephemeral filesystem and sleeps after inactivity. The first request may take up to about a minute to wake the service, and workspace files may disappear after restarts/redeploys/sleep. No 24/7 or persistent storage guarantee is made.
+**Important limits:** this is a restricted workspace API, not an unrestricted terminal. It does not run arbitrary Python/Node scripts or arbitrary Bash commands, and does not permit runtime `apt`, arbitrary `pip install`, `npm install` or sudo. The only Python install operation is the fixed allowlist above, using binary wheels and the per-user workspace quota. Installed packages are not executable through this API because arbitrary script execution remains disabled. Those features need a stronger isolated execution worker per user. Render Free has an ephemeral filesystem and sleeps after inactivity. The first request may take up to about a minute to wake the service, and workspace files may disappear after restarts/redeploys/sleep. No 24/7 or persistent storage guarantee is made.
 
 Never put the bot token or Groq key in the workspace service. The bot communicates with it using a separate high-entropy bearer token.
 
@@ -288,8 +288,7 @@ application emoji); Discord silently drops a tag the bot cannot see.
 
 ## Known limits
 
-- **No AI assistant or web search yet.** Those need a provider key in Settings → Secrets and are
-  deliberately not stubbed — a fake answer is worse than no feature.
+- **AI and web search require provider configuration.** Set `AI_API_KEY` for Groq-compatible chat. Web search tries configured providers in priority order and falls back when one is rate-limited; keyless Firecrawl is the final fallback.
 - Anti-nuke is **alert-only by default**; `antinuke.action=punish` strips roles and is opt-in.
 - Automod state (spam/duplicate counters) is in memory, so a restart clears the windows.
 - Bulk delete cannot remove messages older than 14 days — Discord's limit, surfaced in the card.

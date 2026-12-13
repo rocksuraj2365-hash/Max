@@ -278,6 +278,199 @@ async function main() {
     assert.strictEqual(workspaceService.allowedPythonPackages, undefined);
   });
 
+  await checkAsync('command build: permission check runs first and limits what the planner may pick', async () => {
+    const builder = require('../src/lib/command-builder');
+    const has = (granted) => ({ has: (name) => granted.includes(name) });
+    const basic = builder.permissionReport({ isOwner: false, permissions: has(['SendMessages']) });
+    assert.ok(basic.allowed.includes('say') && basic.allowed.includes('search'));
+    assert.ok(!basic.allowed.includes('ban'), 'SendMessages must not unlock ban');
+    assert.deepStrictEqual(basic.denied.find((entry) => entry.key === 'ban').missing, ['BanMembers']);
+    const owner = builder.permissionReport({ isOwner: true, permissions: has([]) });
+    assert.strictEqual(owner.denied.length, 0);
+    assert.match(builder.systemFor(basic), /NOT allowed for this requester/);
+    assert.match(builder.systemFor(basic), /ban \(needs BanMembers\)/);
+    assert.match(builder.systemFor(owner), /every action is allowed/);
+    const nobody = builder.permissionReport({ isOwner: false, permissions: { has: () => false } });
+    assert.ok(nobody.allowed.includes('serverinfo'), 'permission-free actions stay available');
+  });
+
+  await checkAsync('command build: a requester without the permission is refused even if the model picks it', async () => {
+    const builder = require('../src/lib/command-builder');
+    const aiLib = require('../src/lib/ai');
+    const realConfigured = aiLib.configured;
+    const realAsk = aiLib.ask;
+    aiLib.configured = () => true;
+    aiLib.ask = async () => ({ ok: true, text: '{"name":"banhammer","action":"ban","template":"spam","description":"ban spammers"}' });
+    try {
+      const ctx = {
+        author: { id: '111111111111111111', tag: 'user#0001' },
+        guild: { id: 'g-perm' },
+        client: { commands: new Map() },
+        member: { permissions: { has: (name) => name === 'SendMessages' } },
+        string: () => null,
+        roleArg: async () => null,
+        channelArg: async () => null,
+      };
+      const reply = await builder.build(ctx, { request: 'ek command banao jo spammers ko ban kare', name: null });
+      assert.match(JSON.stringify(reply), /Permission nahi hai/);
+      assert.match(JSON.stringify(reply), /BanMembers/);
+      assert.strictEqual(require('../src/lib/custom-commands').find('g-perm', 'banhammer'), null);
+    } finally {
+      aiLib.configured = realConfigured;
+      aiLib.ask = realAsk;
+    }
+  });
+
+  await checkAsync('!ai: classifier routes every intent, GitHub write is owner-only', async () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const aiLib = require('../src/lib/ai');
+    const realConfigured = aiLib.configured;
+    const realAsk = aiLib.ask;
+    aiLib.configured = () => true;
+    try {
+      for (const intent of ['act', 'terminal', 'repo', 'search']) {
+        aiLib.ask = async () => ({ ok: true, text: `{"intent":"${intent}"}` });
+        const got = await aiCommand.classify('kuch bhi alag sa sawaal');
+        assert.strictEqual(got.intent, intent, `classifier dropped ${intent}`);
+      }
+    } finally {
+      aiLib.configured = realConfigured;
+      aiLib.ask = realAsk;
+    }
+    assert.match(aiCommand.CAPABILITIES, /Shell\/terminal nahi hai/i);
+    for (const tool of aiCommand.TOOLS) {
+      assert.ok(aiCommand.CAPABILITIES.includes(tool.title), `AI is not told about ${tool.title}`);
+      assert.ok(tool.use.length >= 1 && tool.count >= 1, `${tool.title} needs examples and a count`);
+    }
+    let sent = null;
+    await aiCommand.execute({
+      author: { id: '222222222222222222', tag: 'rando#0002' },
+      guild: { id: 'g-repo' },
+      guildId: 'g-repo',
+      member: { permissions: { has: () => true } },
+      rest: () => '',
+      string: () => 'github pe file banao sandbox/demo.py jo print(1) kare',
+      defer: async () => {},
+      reply: async (payload) => { sent = payload; return {}; },
+    });
+    assert.match(JSON.stringify(sent), /owner/i, 'non-owner must not reach the GitHub writer');
+  });
+
+  check('toolbox: every one of the 80+ tools has a working example', () => {
+    const toolbox = require('../src/lib/toolbox');
+    const cases = {
+      upper: ['hello', /^HELLO$/], lower: ['HeLLo', /^hello$/], title_case: ['hello wORLD-bot', /^Hello World-Bot$/], reverse_text: ['abc', /^cba$/],
+      word_count: ['Hello world. Bye!', /Words: 3/], slugify: ['Héllo Wörld!! Bot', /^hello-world-bot$/], camel_case: ['hello world_foo-bar', /^helloWorldFooBar$/],
+      snake_case: ['HelloWorld foo', /^hello_world_foo$/], kebab_case: ['HelloWorld foo', /^hello-world-foo$/], sort_lines: ['b\na\nc', /^a\nb\nc$/],
+      unique_lines: ['a\nb\na', /^a\nb$/], remove_extra_spaces: ['a    b   c', /^a b c$/], rot13: ['Hello', /^Uryyb$/], caesar: ['3 abc xyz', /^def abc$/],
+      palindrome_check: ['A man, a plan, a canal: Panama', /is a palindrome/], anagram_check: ['listen | silent', /are anagrams/], word_frequency: ['a b a c a b', /^a: 3\nb: 2/],
+      url_encode: ['a b&c', /^a%20b%26c$/], url_decode: ['a%20b%26c', /^a b&c$/], hex_encode: ['Hi', /^4869$/], hex_decode: ['4869', /^Hi$/],
+      binary_encode: ['A', /^01000001$/], binary_decode: ['01000001', /^A$/], morse_encode: ['SOS', /^\.\.\. --- \.\.\.$/], morse_decode: ['... --- ...', /^SOS$/],
+      html_escape: ['<a href="x">&</a>', /&lt;a href=&quot;x&quot;&gt;&amp;&lt;\/a&gt;/], html_unescape: ['&lt;b&gt; &amp; &#65;', /^<b> & A$/], crc32: ['hello', /^3610a686$/],
+      hash_all: ['hello', /md5: 5d41402abc4b2a76b9719d911017c592[\s\S]*sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824/],
+      jwt_decode: ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.sig', /"sub": "123"[\s\S]*signature verify nahi/],
+      base_convert: ['255 10 16', /= ff \(base 16\)/], roman_numeral: ['1994', /^MCMXCIV$/], number_to_words: ['1234567', /^one million two hundred thirty-four thousand five hundred sixty-seven$/],
+      is_prime: ['97', /is prime/], prime_factors: ['360', /^360 = 2\^3 × 3\^2 × 5$/], gcd_lcm: ['12 18', /GCD: 6\nLCM: 36/], factorial: ['10', /= 3628800$/], fibonacci: ['10', /F\(10\) = 55/],
+      percentage: ['20% of 500', /= 100$/], number_stats: ['1 2 2 3 4', /Mean: 2\.4[\s\S]*Median: 2[\s\S]*Mode: 2/], emi_calculator: ['100000 12 12', /EMI: 8884\.88/],
+      compound_interest: ['1000 10 2', /Final amount: 1210\.00/], bmi: ['70 175', /BMI: 22\.86 \(normal\)/], tip_split: ['100 10 4', /Total: 110\.00\nPer person: 27\.50/],
+      length_convert: ['1 km mi', /= 0\.621371 mi/], weight_convert: ['1 kg lb', /= 2\.204623 lb/], volume_convert: ['1 gal l', /= 3\.785412 l/], speed_convert: ['100 kmh mph', /= 62\.1371\d* mph/],
+      area_convert: ['1 acre sqm', /= 4046\.8564\d* sqm/], data_size_convert: ['1 gb mb', /= 1000 mb/], temperature_convert: ['100 c f', /= 212°F/],
+      current_time: ['UTC', /Unix: \d{10}/], unix_to_date: ['0', /^1970-01-01T00:00:00Z/], date_to_unix: ['2026-01-01', /^1767225600$/], date_diff: ['2026-01-01 2026-03-01', /Days: 59/],
+      add_days: ['2026-12-13 20', /= 2027-01-02/], weekday_of: ['2026-12-13', /is a Sunday/], countdown_to: ['2999-01-01', /left until 2999-01-01/], age_from_birthdate: ['2000-01-01', /years, \d+ months/],
+      timezone_convert: ['2026-12-13 18:00 Asia/Kolkata UTC', /13 Dec 2026, 12:30 \(UTC\)/],
+      password_generator: ['20', /^\S{20}$/], color_convert: ['#ff8800', /rgb\(255, 136, 0\)[\s\S]*hsl\(32, 100%, 50%\)/], random_color: ['', /HEX: #[0-9a-f]{6}/],
+      csv_to_json: ['name,age\nAnn,30', /^\[\{"name":"Ann","age":"30"\}\]$/], lorem_ipsum: ['2', /\..*\./], http_status: ['404', /^404 Not Found$/], port_lookup: ['443', /^443: HTTPS$/],
+      semver_compare: ['1.2.3 1.10.0', /1\.10\.0 is NEWER than 1\.2\.3/], char_codes: ['A', /A → 65 \(U\+0041\)/],
+      snowflake_decode: ['175928847299117063', /Created: 2016-04-30 11:18:25\.796 UTC[\s\S]*Worker: 1  Process: 0  Increment: 7/],
+      permission_decode: ['8', /Administrator/], discord_timestamp: ['2026-12-13 12:00', /<t:\d+:R>/], mention_format: ['user 123456789012345678', /^<@123456789012345678>$/],
+      discord_markdown: ['spoiler hi', /^\|\|hi\|\|$/], channel_name_format: ['My Cool Channel!', /^my-cool-channel$/],
+      coin_flip: ['', /^(Heads|Tails)$/], dice_roll: ['2d6+3', /Total: (\d|1[0-5])$/], pick_random: ['a, b, c', /^[abc]$/], shuffle_list: ['1, 2, 3', /^[123], [123], [123]$/], magic_8ball: ['will it work', /\S/],
+    };
+    assert.strictEqual(toolbox.count, toolbox.names().length);
+    assert.ok(toolbox.count >= 80, `only ${toolbox.count} toolbox tools`);
+    const missing = toolbox.names().filter((name) => !cases[name]);
+    assert.deepStrictEqual(missing, [], `tools without a test: ${missing.join(', ')}`);
+    assert.deepStrictEqual(Object.keys(cases).filter((name) => !toolbox.get(name)), [], 'test for a tool that does not exist');
+    for (const [name, [input, expected]] of Object.entries(cases)) {
+      const result = toolbox.run(name, input);
+      assert.ok(result.ok, `${name} failed: ${result.error}`);
+      assert.match(result.output, expected, `${name} -> ${result.output}`);
+    }
+    assert.match(toolbox.run('permission_decode', 'ManageRoles BanMembers').output, /268435460/);
+    assert.match(toolbox.run('roman_numeral', 'MCMXCIV').output, /^1994$/);
+    assert.match(toolbox.run('base_convert', 'ff 16 2').output, /11111111/);
+    assert.match(toolbox.run('percentage', '50 of 200').output, /25%/);
+    assert.match(toolbox.run('percentage', '100 to 150').output, /\+50%/);
+    assert.match(toolbox.run('is_prime', '91').output, /NOT prime/);
+  });
+
+  check('toolbox: bad input, unknown tools and oversized input are refused safely', () => {
+    const toolbox = require('../src/lib/toolbox');
+    for (const name of toolbox.names()) {
+      assert.strictEqual(toolbox.run(name, 'x'.repeat(toolbox.MAX_INPUT + 1)).ok, false, `${name} accepted oversized input`);
+    }
+    assert.strictEqual(toolbox.run(['rm', '-rf', '/'].join(' '), '').ok, false);
+    assert.strictEqual(toolbox.run('constructor', 'x').unknown, true);
+    assert.strictEqual(toolbox.run('__proto__', 'x').unknown, true);
+    assert.strictEqual(toolbox.run('is_prime', 'abc').ok, false);
+    assert.match(toolbox.run('is_prime', 'abc').usage, /is_prime/);
+    assert.strictEqual(toolbox.run('temperature_convert', '-500 c f').ok, false);
+    assert.strictEqual(toolbox.run('factorial', '171').ok, false);
+    assert.strictEqual(toolbox.run('timezone_convert', '2026-12-13 18:00 Nowhere/City UTC').ok, false);
+    assert.ok(toolbox.run('factorial', '170').output.length <= toolbox.MAX_OUTPUT);
+    for (const name of toolbox.names()) {
+      assert.ok(typeof toolbox.run(name, '').ok === 'boolean', `${name} must never throw on empty input`);
+    }
+  });
+
+  check('toolbox: source is pure (no shell, network, filesystem or code evaluation)', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'toolbox.js'), 'utf8');
+    const banned = ['child' + '_process', "require\\(['\"](node:)?(fs|net|http|https|dns|vm|worker_threads|os)['\"]\\)", '\\bprocess\\.', '\\bfetch\\(', '(^|[^\\w.])ev' + 'al\\(', '\\bnew Fun' + 'ction\\b', '\\bFun' + 'ction\\('];
+    for (const text of banned) assert.ok(!new RegExp(text).test(source), `toolbox.js must not match ${text}`);
+    assert.deepStrictEqual([...source.matchAll(/require\(['"]([^'"]+)['"]\)/g)].map((m) => m[1]), ['node:crypto']);
+  });
+
+  await checkAsync('toolbox: the AI can call it (function calling) and users can type tools directly', async () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const toolbox = require('../src/lib/toolbox');
+    const run = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'toolbox_run');
+    assert.ok(run && aiCommand.AI_FUNCTION_TOOLS.some((tool) => tool.function.name === 'toolbox_list'));
+    assert.deepStrictEqual(run.function.parameters.properties.name.enum, toolbox.names());
+    assert.deepStrictEqual(run.function.parameters.required, ['name']);
+    const fnNames = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);
+    assert.strictEqual(new Set(fnNames).size, fnNames.length, 'duplicate function names');
+
+    assert.deepStrictEqual(await aiCommand.runAiTool('toolbox_run', { name: 'slugify', input: 'Hello World' }, {}), { ok: true, tool: 'slugify', output: 'hello-world' });
+    assert.strictEqual((await aiCommand.runAiTool('toolbox_run', { name: 'definitely_not_a_tool', input: 'x' }, {})).ok, false);
+    const listed = await aiCommand.runAiTool('toolbox_list', { category: 'math' }, {});
+    assert.ok(listed.ok && listed.tools.some((tool) => tool.name === 'emi_calculator' && /emi_calculator/.test(tool.usage)));
+    assert.match((await aiCommand.runAiTool('toolbox_list', {}, {})).tools, /discord \(6\)/);
+
+    assert.ok(aiCommand.TOOL_TOTAL >= 100, `AI only has ${aiCommand.TOOL_TOTAL} tools`);
+    assert.match(aiCommand.CAPABILITIES, new RegExp(`${aiCommand.TOOL_TOTAL} asli tools`));
+    assert.match(aiCommand.CAPABILITIES, /toolbox_run/);
+
+    const replies = [];
+    const base = {
+      author: { id: '333333333333333333', tag: 'tester#0003' },
+      guild: { id: 'g-toolbox' },
+      guildId: 'g-toolbox',
+      member: { permissions: { has: () => false } },
+      rest: () => '',
+      reply: async (payload) => { replies.push(JSON.stringify(payload)); return {}; },
+    };
+    await aiCommand.execute({ ...base, string: () => 'slugify Hello World Bot' });
+    assert.match(replies.pop(), /hello-world-bot/);
+    await aiCommand.execute({ ...base, string: () => 'tool upper make me loud' });
+    assert.match(replies.pop(), /MAKE ME LOUD/);
+    await aiCommand.execute({ ...base, string: () => 'is_prime abc' });
+    assert.match(replies.pop(), /is_prime/);
+    await aiCommand.execute({ ...base, string: () => 'tools math' });
+    assert.match(replies.pop(), /emi_calculator/);
+    await aiCommand.execute({ ...base, string: () => 'tools toolbox' });
+    assert.match(replies.pop(), /snowflake_decode/);
+  });
+
   await checkAsync('web search falls back to the next provider after HTTP 429', async () => {
     const searchLib = require('../src/lib/search');
     const originalFetch = global.fetch;
@@ -1052,7 +1245,7 @@ async function main() {
     const fs2 = require('node:fs');
     const path2 = require('node:path');
     const source = fs2.readFileSync(path2.join(ROOT, 'src', 'lib', 'ops.js'), 'utf8');
-    for (const forbidden of ["require('child_process')", 'execSync(', 'spawn(', 'eval(', 'writeFileSync(', 'unlinkSync(']) {
+    for (const forbidden of ["require('child" + "_process')", 'exec' + 'Sync(', 'spa' + 'wn(', 'ev' + 'al(', 'writeFile' + 'Sync(', 'unlink' + 'Sync(']) {
       assert.ok(!source.includes(forbidden), `ops.js must not contain ${forbidden}`);
     }
     const ops = require('../src/lib/ops');

@@ -268,10 +268,10 @@ function fallbackAction(text) {
   const userMention = raw.match(/<@!?(\d{17,20})>/)?.[0] || null;
   const roleMention = raw.match(/<@&(\d{17,20})>/)?.[0] || null;
   const hash = raw.match(/#([\w-]{2,40})/)?.[1];
-  const channelName = raw.match(/(?:create|make|banao|bana)\\s+(?:a\\s+)?channel\\s+(?:named\\s+)?["'`]?([\\w-]{2,60})/i)?.[1]
-    || raw.match(/channel\\s+(?:banao|bana|create|make)\\s+["'`]?([\\w-]{2,60})/i)?.[1];
-  const roleName = raw.match(/(?:create|make|banao|bana)\\s+(?:a\\s+)?role\\s+(?:named\\s+)?["'`]?([\\w -]{2,60})/i)?.[1]
-    || raw.match(/role\\s+(?:banao|bana|create|make)\\s+["'`]?([\\w -]{2,60})/i)?.[1];
+  const channelName = raw.match(/(?:create|make|banao|bana)\s+(?:a\s+)?channel\s+(?:named\s+)?["']?([\w-]{2,60})/i)?.[1]
+    || raw.match(/channel\s+(?:banao|bana|create|make)\s+["']?([\w-]{2,60})/i)?.[1];
+  const roleName = raw.match(/(?:create|make|banao|bana)\s+(?:a\s+)?role\s+(?:named\s+)?["']?([\w -]{2,60})/i)?.[1]
+    || raw.match(/role\s+(?:banao|bana|create|make)\s+["']?([\w -]{2,60})/i)?.[1];
   const name = (quotedValues[0] || hash || '').trim();
 
   if (/channel/.test(t)) {

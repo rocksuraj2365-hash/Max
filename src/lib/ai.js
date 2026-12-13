@@ -110,6 +110,46 @@ function toolExecutionFallback(results, model, offered, failure = null) {
   };
 }
 
+async function completeAfterTools({ messages, models, nextModelIndex, base, key, temperature, maxTokens, toolResults, offered, originalModel, providerError }) {
+  let lastError = providerError || null;
+  for (const model of models.slice(nextModelIndex)) {
+    try {
+      // Tools are intentionally omitted here: already-completed actions must never be replayed.
+      const response = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+        body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const payload = await response.json();
+          detail = payload?.error?.message || JSON.stringify(payload).slice(0, 300);
+        } catch {
+          detail = (await response.text().catch(() => '')).slice(0, 300);
+        }
+        lastError = { status: response.status, detail, model };
+        continue;
+      }
+      const payload = await response.json();
+      const message = payload?.choices?.[0]?.message || {};
+      const answer = typeof message.content === 'string'
+        ? message.content
+        : Array.isArray(message.content)
+          ? message.content.map((part) => part?.text || '').join('\\n')
+          : '';
+      if (answer.trim()) {
+        return { ok: true, text: answer.trim(), model: payload.model || model, toolsUsed: toolResults.length, toolsOffered: offered, recovered: true };
+      }
+      lastError = { status: 'empty-answer', detail: 'Provider returned no final text.', model };
+    } catch (error) {
+      lastError = { status: 'network', detail: String(error?.message || error).slice(0, 240), model };
+    }
+  }
+  return toolExecutionFallback(toolResults, originalModel, offered, lastError);
+}
+
 async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800, tools = [], executeTool = null, maxToolCalls = 4, toolChoice = 'auto' } = {}) {
   const { key, base } = config();
   if (!key) return { ok: false, reason: 'missing-key' };

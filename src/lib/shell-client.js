@@ -43,7 +43,7 @@ async function request(method, route, userId, data) {
 }
 
 function command(userId, command, options = {}) {
-  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'install-python-package'];
+  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'install-python-package', 'run-python'];
   if (!allowed.includes(command)) return Promise.resolve({ ok: false, error: 'Command is not allowed.' });
   return request('POST', '/v1/command', userId, {
     command,
@@ -74,4 +74,21 @@ function mkdir(userId, path) {
   return request('POST', '/v1/files/mkdir', userId, { path: String(path || '').slice(0, 300) });
 }
 
-module.exports = { config, request, command, list, read, write, mkdir, MAX_TEXT };
+function zip(userId, paths = [], name = 'workspace.zip') {
+  return request('POST', '/v1/files/zip', userId, {
+    paths: Array.isArray(paths) ? paths.slice(0, 20).map((value) => String(value).slice(0, 300)) : [],
+    name: String(name || 'workspace.zip').slice(0, 100),
+  });
+}
+
+async function download(userId, path) {
+  const result = await request('GET', '/v1/files/download?path=' + encodeURIComponent(String(path || '').slice(0, 300)), userId);
+  if (!result.ok) return result;
+  try {
+    return { ...result, buffer: Buffer.from(String(result.contentBase64 || ''), 'base64') };
+  } catch {
+    return { ok: false, error: 'Workspace file could not be decoded.' };
+  }
+}
+
+module.exports = { config, request, command, list, read, write, mkdir, zip, download, MAX_TEXT };

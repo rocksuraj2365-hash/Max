@@ -12,6 +12,7 @@ const pyterm = require('../../lib/pyterm');
 const repoWriter = require('../../lib/repo-writer');
 const tools = require('../../lib/tools');
 const verification = require('../../lib/verification');
+const shellClient = require('../../lib/shell-client');
 const owners = require('../../lib/owners');
 
 const DEFAULT_DAILY_LIMIT = 40;
@@ -138,6 +139,14 @@ const TOOLS = [
     use: ['`!ai verify website https://example.com`', '`!ai verify api https://example.com/health`'],
   },
   {
+    key: 'workspace',
+    title: 'Per-user cloud workspace',
+    count: 5,
+    list: 'workspace list/read/write/mkdir plus safe command and syntax checks',
+    who: 'sab; har Discord user ka alag workspace',
+    use: ['`!ai workspace files dikhao`', '`!ai workspace me src/app.js banao`', '`!ai node version check karo`'],
+  },
+  {
     key: 'terminal',
     title: 'Sandbox terminal',
     count: pyterm.COMMANDS.length,
@@ -163,6 +172,7 @@ const CAPABILITIES = [
   'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`, `!ai channel chat on/off/status`.',
   'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, evidence-based website/API/DNS/GitHub verification, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
   'Verification tool: use verify_result for public website/API/DNS/GitHub checks. Report PASS, FAIL or UNVERIFIED with evidence. A passing availability check is not a security audit.',
+  'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir and workspace_command for the allowlisted version, git and syntax-check commands. Never request or claim access outside that workspace. Arbitrary shell commands and script execution are not available on this shared free host.',
   'Discord tool actions are limited to channel_create, role_create, slowmode and say. The caller and MAX bot permissions are checked on every action; never claim success after a failed tool result.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
   'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
@@ -279,6 +289,11 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'lookup_dns', description: 'Resolve public DNS A/AAAA records for a hostname. Does not scan ports. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { host: { type: 'string', minLength: 3, maxLength: 253 } }, required: ['host'], additionalProperties: false } } },
   { type: 'function', function: { name: 'github_repo', description: 'Read public GitHub repository metadata such as stars, language and default branch. Read-only. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { repository: { type: 'string', minLength: 3, maxLength: 200 } }, required: ['repository'], additionalProperties: false } } },
   { type: 'function', function: { name: 'verify_result', description: 'Verify a public website, JSON API, DNS hostname or public GitHub repository. Returns PASS, FAIL or UNVERIFIED with actual evidence. Read-only; never claims a security audit.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ['website', 'api', 'dns', 'github'] }, target: { type: 'string', minLength: 3, maxLength: 500 }, expected_text: { type: 'string', maxLength: 200 }, expected_status: { type: 'integer', minimum: 100, maximum: 599 } }, required: ['type', 'target'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'workspace_command', description: 'Run a fixed allowlisted command in the requesting Discord user\'s own cloud workspace. Commands: help, pwd, ls, python-version, node-version, npm-version, pip-version, git-version, curl-version, bash-version, git-init, git-status, syntax-check. No arbitrary shell or script execution.', parameters: { type: 'object', properties: { command: { type: 'string', enum: ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check'] }, path: { type: 'string', maxLength: 300 }, language: { type: 'string', enum: ['python', 'javascript'] }, file: { type: 'string', maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'workspace_list', description: 'List files and folders in the requesting Discord user\'s private workspace.', parameters: { type: 'object', properties: { path: { type: 'string', maxLength: 300 } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'workspace_read', description: 'Read a text file from the requesting Discord user\'s private workspace only.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['path'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'workspace_write', description: 'Create or update a text file in the requesting Discord user\'s private workspace only. Never writes outside it.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 }, content: { type: 'string', maxLength: 20000 } }, required: ['path', 'content'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'workspace_mkdir', description: 'Create a directory inside the requesting Discord user\'s private workspace only.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['path'], additionalProperties: false } } },
   { type: 'function', function: { name: 'search_web', description: 'Search the web for current information. Returns real search results when a provider is configured.', parameters: { type: 'object', properties: { query: { type: 'string', minLength: 2, maxLength: 300 } }, required: ['query'], additionalProperties: false } } },
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
@@ -360,6 +375,16 @@ async function runAiTool(name, args, ctx) {
       });
       return result;
     }
+    case 'workspace_command':
+      return shellClient.command(ctx.author?.id, input.command, input);
+    case 'workspace_list':
+      return shellClient.list(ctx.author?.id, input.path || '.');
+    case 'workspace_read':
+      return shellClient.read(ctx.author?.id, input.path);
+    case 'workspace_write':
+      return shellClient.write(ctx.author?.id, input.path, input.content);
+    case 'workspace_mkdir':
+      return shellClient.mkdir(ctx.author?.id, input.path);
     case 'search_web': {
       const query = String(input.query || '').trim().slice(0, 300);
       if (!query) return { ok: false, error: 'A search query is required.' };

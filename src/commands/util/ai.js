@@ -498,6 +498,7 @@ module.exports = {
     // depend on Groq classification/tool calling being available.
     const packageInstall = prompt.match(/\b(?:pip\s+install|install(?:\s+the)?\s+(?:python\s+)?package)\s+([a-z0-9-]+)/i);
     if (packageInstall) {
+      await ctx.defer(false);
       const packageName = packageInstall[1].toLowerCase();
       const installed = await shellClient.command(ctx.author.id, 'install-python-package', { package: packageName });
       if (!installed.ok) {

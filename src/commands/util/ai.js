@@ -502,7 +502,7 @@ module.exports = {
     }
 
     // The immutable Discord account ID is the verification factor; usernames are never trusted.
-    const ownerControl = /^owner\\s+(verify|status|on|off)\\s*$/i.exec(prompt);
+    const ownerControl = /^owner\s+(verify|status|on|off)\s*$/i.exec(prompt);
     if (ownerControl) {
       if (!owners.isOwner(ctx.author?.id)) return ctx.reply(err('Owner verification failed', 'This account is not the configured MAX owner.'));
       const action = ownerControl[1].toLowerCase();

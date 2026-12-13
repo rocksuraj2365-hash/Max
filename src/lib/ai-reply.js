@@ -32,7 +32,7 @@ const userLastReply = new Map();
 const CHANNEL_COOLDOWN_MS = 6000;
 const USER_COOLDOWN_MS = 12000;
 const MAX_CHANNELS = 100;
-const MAX_TURNS = 12;
+const MAX_TURNS = 16;
 
 function trimMap(map, max = MAX_CHANNELS) {
   if (map.size <= max) return;
@@ -80,7 +80,7 @@ async function handle(client, message) {
       await message.reply(err('AI could not answer', aiLib.explain(result))).catch(() => {});
       return true;
     }
-    const turns = [...history, { role: 'user', content: message.content }, { role: 'assistant', content: result.text }].slice(-8);
+    const turns = [...history, { role: 'user', content: message.content }, { role: 'assistant', content: result.text }].slice(-16);
     const sent = await message.reply(card({
       tone: 'info',
       emojiKey: 'max_ai',
@@ -100,7 +100,7 @@ async function handle(client, message) {
   const channelId = String(message.channel.id);
   const userKey = channelId + ':' + message.author.id;
   const prior = channelHistory.get(channelId) || [];
-  const userTurn = { role: 'user', content: String(message.author.username || 'Member') + ': ' + String(message.content).slice(0, 1200) };
+  const userTurn = { role: 'user', content: String(message.author.username || 'Member') + ': ' + String(message.content).slice(0, 8000) };
   const channelCooling = now - (channelLastReply.get(channelId) || 0) < CHANNEL_COOLDOWN_MS;
   const userCooling = now - (userLastReply.get(userKey) || 0) < USER_COOLDOWN_MS;
   if (channelCooling || userCooling) {
@@ -117,7 +117,7 @@ async function handle(client, message) {
   const toolCtx = toolContext(client, message);
   const requiresDiscordAction = /(?:create|make|banao|bana\s*do).{0,35}\b(channel|role)\b|\b(channel|role)\b.{0,35}(?:create|make|banao|bana\s*do)|\bslowmode\b|\b(send|post|bhej|bhejo)\b.{0,50}\b(channel|message)\b/i.test(message.content);
   const result = await aiLib.ask({
-    prompt: `In #${message.channel.name || 'this-channel'}, ${message.author.username || message.author.tag} said: ${message.content.slice(0, 1600)}. If this is an explicit request to perform a supported Discord action, call the matching function tool and wait for its real result. Do not merely describe or simulate the action.`,
+    prompt: `In #${message.channel.name || 'this-channel'}, ${message.author.username || message.author.tag} said: ${message.content.slice(0, 10000)}. If this is an explicit request to perform a supported Discord action, call the matching function tool and wait for its real result. Do not merely describe or simulate the action.`,
     history: prior,
     system: `${aiLib.DEFAULT_SYSTEM} You are participating in an opt-in public Discord channel conversation. You can use the supplied read-only and Discord action tools. For a clear request such as creating a channel, creating a role, setting slowmode or sending a message, use the discord_action tool. The backend checks both the member's and MAX's permissions. If denied, explain the exact permission failure. Never say you lack tools when tools are supplied. Follow the ongoing conversation, be welcoming to different members, do not expose private data, and keep replies concise.`,
     maxTokens: 450,

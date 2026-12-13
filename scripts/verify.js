@@ -893,6 +893,7 @@ async function main() {
     assert.strictEqual(removeResult.ok, false);
     assert.match(removeResult.message, /confirmation required/i);
     assert.strictEqual(command.quickIntent('create a channel #rules').intent, 'act');
+    assert.strictEqual(command.quickIntent('How do I create a channel?'), null);
     assert.strictEqual(command.quickIntent('calc 2+2').intent, 'terminal');
     assert.strictEqual(command.quickIntent('github pe file banao sandbox/demo.py').intent, 'repo');
     assert.match(command.CAPABILITIES, /channel create/i);

@@ -79,6 +79,37 @@ async function main() {
     });
   }
 
+  // -------------------------------------------------------------- owner mode
+  section('Single-account owner mode');
+  const owners = require('../src/lib/owners');
+  const ownerMode = require('../src/lib/owner-mode');
+  const repoWriter = require('../src/lib/repo-writer');
+  check('only the configured immutable Discord ID is the owner', () => {
+    assert.strictEqual(owners.isOwner('1329092621083086874'), true);
+    assert.strictEqual(owners.isOwner('123456789012345678'), false);
+    assert.strictEqual(owners.isOwner('123456789012345678', { OWNER_IDS: '123456789012345678' }), false);
+  });
+  check('owner mode can only be activated by the configured owner', () => {
+    assert.strictEqual(ownerMode.setActive('123456789012345678', true).ok, false);
+    assert.strictEqual(ownerMode.setActive('1329092621083086874', true).enabled, true);
+    assert.strictEqual(ownerMode.isActive('1329092621083086874'), true);
+    assert.strictEqual(ownerMode.isActive('123456789012345678'), false);
+    ownerMode.setActive('1329092621083086874', false);
+    assert.strictEqual(ownerMode.isActive('1329092621083086874'), false);
+  });
+  check('GitHub writes are scoped and owner authentication files stay protected', () => {
+    assert.strictEqual(repoWriter.safePath('src/commands/util/ai.js', { write: true }), 'src/commands/util/ai.js');
+    assert.strictEqual(repoWriter.safePath('src/lib/owners.js', { write: true }), null);
+    assert.strictEqual(repoWriter.safePath('.github/workflows/ci.yml', { write: true }), null);
+    assert.strictEqual(repoWriter.safePath('../.env', { write: true }), null);
+  });
+  check('owner GitHub tools are registered for guarded execution', () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);
+    assert.ok(names.includes('owner_github_read'));
+    assert.ok(names.includes('owner_github_write'));
+  });
+
   // ---------------------------------------------------------- verification tool
   section('Evidence-based verification');
   const verification = require('../src/lib/verification');

@@ -127,11 +127,74 @@ async function main() {
     assert.deepStrictEqual(aiCommand.quickIntent('workspace files dikhao'), { intent: 'chat' });
     assert.deepStrictEqual(aiCommand.quickIntent('node version check karo'), { intent: 'chat' });
   });
-  check('AI registers per-user workspace tools', () => {
+  check('AI registers per-user workspace tools and restricted Python package install', () => {
     const aiCommand = require('../src/commands/util/ai');
     const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);
     for (const name of ['workspace_command', 'workspace_list', 'workspace_read', 'workspace_write', 'workspace_mkdir']) {
       assert.ok(names.includes(name), name + ' missing');
+    }
+    const commandTool = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'workspace_command');
+    assert.ok(commandTool.function.parameters.properties.command.enum.includes('install-python-package'));
+    assert.deepStrictEqual(commandTool.function.parameters.properties.package.enum, ['requests', 'rich', 'httpx', 'beautifulsoup4', 'python-dateutil']);
+    assert.deepStrictEqual(workspaceService.allowedPythonPackages, commandTool.function.parameters.properties.package.enum);
+  });
+
+  await checkAsync('web search falls back to the next provider after HTTP 429', async () => {
+    const searchLib = require('../src/lib/search');
+    const originalFetch = global.fetch;
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('api.tavily.com')) {
+        return new Response(JSON.stringify({ error: 'rate limited' }), { status: 429, headers: { 'content-type': 'application/json' } });
+      }
+      if (String(url).includes('google.serper.dev')) {
+        return new Response(JSON.stringify({ organic: [{ title: 'Fallback result', link: 'https://example.com', snippet: 'Provider fallback worked.' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      throw new Error('Unexpected provider');
+    };
+    try {
+      const result = await searchLib.search('fallback test', {
+        env: { TAVILY_API_KEY: 't'.repeat(24), SERPER_API_KEY: 's'.repeat(24) },
+      });
+      assert.strictEqual(result.ok, true);
+      assert.strictEqual(result.provider, 'serper');
+      assert.strictEqual(calls.length, 2);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  await checkAsync('AI retries another configured model after a provider rate limit', async () => {
+    const aiLib = require('../src/lib/ai');
+    const keys = ['AI_API_KEY', 'AI_PROVIDER', 'AI_BASE_URL', 'AI_MODEL'];
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    const originalFetch = global.fetch;
+    const models = [];
+    process.env.AI_API_KEY = 'gsk_test_key';
+    process.env.AI_PROVIDER = 'groq';
+    process.env.AI_BASE_URL = 'https://ai.example.test/v1';
+    process.env.AI_MODEL = 'rate-limit-test-model';
+    global.fetch = async (_url, options) => {
+      const body = JSON.parse(options.body);
+      models.push(body.model);
+      if (models.length === 1) {
+        return new Response(JSON.stringify({ error: { message: 'rate limit reached' } }), { status: 429, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ model: body.model, choices: [{ message: { content: 'Fallback model answered.' } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+      const result = await aiLib.ask({ prompt: 'test fallback', maxTokens: 30 });
+      assert.strictEqual(result.ok, true);
+      assert.strictEqual(result.text, 'Fallback model answered.');
+      assert.ok(models.length >= 2);
+      assert.notStrictEqual(models[0], models[1]);
+    } finally {
+      global.fetch = originalFetch;
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
     }
   });
 

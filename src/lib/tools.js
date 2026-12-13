@@ -36,9 +36,14 @@ function isPrivateAddress(address) {
   if (family === 6) {
     // Permit only global-unicast 2000::/3, excluding transition and documentation ranges.
     // This also rejects IPv4-mapped, unspecified, loopback, ULA, link-local and multicast.
-    const first = Number.parseInt(value.split(':')[0] || '0', 16);
+    const words = value.split(':');
+    const first = Number.parseInt(words[0] || '0', 16);
+    const second = Number.parseInt(words[1] || '0', 16);
+    // Only global-unicast 2000::/3 is considered. Reject IANA special-purpose,
+    // documentation, benchmarking, ORCHID, 6to4 and documentation-only ranges.
     if (first < 0x2000 || first > 0x3fff) return true;
-    if (value.startsWith('2001:db8:') || value.startsWith('2001:0:') || value.startsWith('2002:') || value.startsWith('3fff:')) return true;
+    if (first === 0x2001 && (second <= 0x01ff || [0x0002, 0x0010, 0x0020, 0x0db8].includes(second))) return true;
+    if (first === 0x2002 || first === 0x3fff) return true;
     return false;
   }
   return true;

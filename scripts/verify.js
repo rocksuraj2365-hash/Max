@@ -822,6 +822,12 @@ async function main() {
     assert.strictEqual(command.fallbackAction('slowmode 30').params.seconds, 30);
     assert.strictEqual(command.fallbackAction('role banao Moderator').action, 'role_create');
     assert.strictEqual(command.fallbackAction('channel me message bhejo: hello everyone').params.text, ' hello everyone'.trim());
+    assert.strictEqual(command.promptFromContext({ rest: (from) => ['owner', 'verify'].slice(from).join(' '), string: () => null }), 'owner verify');
+    const { run: runAction } = actions;
+    const removeCtx = { member: { permissions: { has: () => true } }, guild: { members: { me: { permissions: { has: () => true } } } }, author: { tag: 'Tester' } };
+    const removeResult = await runAction('role_remove', { user: '222222222222222222', role: 'Member' }, removeCtx);
+    assert.strictEqual(removeResult.ok, false);
+    assert.match(removeResult.message, /confirmation required/i);
     assert.strictEqual(command.quickIntent('create a channel #rules').intent, 'act');
     assert.strictEqual(command.quickIntent('calc 2+2').intent, 'terminal');
     assert.strictEqual(command.quickIntent('github pe file banao sandbox/demo.py').intent, 'repo');
@@ -1203,6 +1209,12 @@ async function main() {
     assert.strictEqual(entry.history.length, 1);
     assert.strictEqual(threads.forget(id), true);
     assert.strictEqual(threads.get(id), null);
+    threads.remember('thread-user-a', { userId: 'user-a', history: [] });
+    threads.remember('thread-user-b', { userId: 'user-b', history: [] });
+    assert.strictEqual(threads.forgetUser('user-a'), 1);
+    assert.strictEqual(threads.get('thread-user-a'), null);
+    assert.ok(threads.get('thread-user-b'));
+    threads.forget('thread-user-b');
 
     const old = threads.prune({ a: { at: Date.now() - threads.TTL_MS - 1000 }, b: { at: Date.now() } });
     assert.deepStrictEqual(Object.keys(old), ['b']);

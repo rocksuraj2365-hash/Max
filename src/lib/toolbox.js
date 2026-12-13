@@ -622,10 +622,10 @@ define('dev', 'semver_compare', 'semver_compare <v1> <v2>', 'Which version is ne
   const parts = tokens(need(t, 'semver_compare 1.2.3 1.10.0'));
   if (parts.length !== 2) bad('Use: semver_compare 1.2.3 1.10.0');
   const parse = (v) => {
-    const m = /^v?(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$/.exec(v);
+    const m = /^v?(0|[1-9]\d*)\\.(0|[1-9]\d*)\\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$/.exec(v);
     if (!m) return bad('Invalid SemVer. Use x.y.z with optional prerelease/build metadata.');
     const pre = m[4] ? m[4].split('.') : [];
-    if (pre.some((part) => !part || /^0\\d+$/.test(part))) return bad('Invalid SemVer prerelease identifier.');
+    if (pre.some((part) => !part || /^0\d+$/.test(part))) return bad('Invalid SemVer prerelease identifier.');
     return { nums: m.slice(1, 4).map(BigInt), pre };
   };
   const a = parse(parts[0]);
@@ -636,7 +636,7 @@ define('dev', 'semver_compare', 'semver_compare <v1> <v2>', 'Which version is ne
   else if (!order && a.pre.length && !b.pre.length) order = -1;
   for (let i = 0; !order && i < Math.min(a.pre.length, b.pre.length); i += 1) {
     const left = a.pre[i], right = b.pre[i];
-    const leftNumeric = /^\\d+$/.test(left), rightNumeric = /^\\d+$/.test(right);
+    const leftNumeric = /^\d+$/.test(left), rightNumeric = /^\d+$/.test(right);
     if (leftNumeric && rightNumeric) { const x = BigInt(left), y = BigInt(right); order = x < y ? -1 : x > y ? 1 : 0; }
     else if (leftNumeric !== rightNumeric) order = leftNumeric ? -1 : 1;
     else order = left < right ? -1 : left > right ? 1 : 0;

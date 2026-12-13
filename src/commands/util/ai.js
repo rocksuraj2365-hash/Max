@@ -470,7 +470,7 @@ async function runAiTool(name, args, ctx) {
     case 'workspace_mkdir':
       return shellClient.mkdir(ctx.author?.id, input.path);
     case 'workspace_delete':
-      if (input.confirm !== true || !/(?:^|\s)confirm(?:\s|$)/i.test(String(ctx.userPrompt || ''))) return { ok: false, error: 'The original user request must explicitly contain the word confirm before deleting a workspace file.' };
+      if (input.confirm !== true || !/(?:^|\s)confirm(?:\s|$)/i.test(String(ctx.userPrompt || ''))) return { ok: false, error: 'Confirmation required: the original user request must explicitly contain the word confirm before deleting a workspace file.' };
       return shellClient.remove(ctx.author?.id, input.path);
     case 'workspace_run_python':
       return shellClient.command(ctx.author?.id, 'run-python', { file: input.file });

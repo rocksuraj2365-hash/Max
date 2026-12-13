@@ -87,7 +87,7 @@ The tool reports `PASS`, `FAIL` or `UNVERIFIED` with the checks and evidence. A 
 MAX can connect to the separate Docker service in `shell-service/` through `MAX_SHELL_URL` and `MAX_SHELL_TOKEN`.
 
 - Each Discord user's workspace is keyed by their Discord ID and has independent files.
-- MAX can list, read, write and create workspace files, check Python/Node syntax, inspect Git status, query installed tool versions and install a small allowlist of Python packages (`requests`, `rich`, `httpx`, `beautifulsoup4`, `python-dateutil`) into that Discord user's `.python-packages` directory.
+- MAX can list, read, write and create workspace files, check Python/Node syntax, inspect Git status, query installed tool versions and install a small allowlist of Python packages (`requests`, `colorama`, `httpx`, `beautifulsoup4`, `python-dateutil`) into that Discord user's `.python-packages` directory.
 - The image includes Node/npm, Python 3/pip, Git, curl, Bash and common Linux utilities.
 - The API uses bearer-token authentication, fixed command allowlists, path traversal/symlink checks, file/workspace quotas and request rate limits.
 - Set `MAX_SHELL_URL` and `MAX_SHELL_TOKEN` on the FadeHost bot service. Set the matching `SHELL_API_TOKEN` on the separate Render service.

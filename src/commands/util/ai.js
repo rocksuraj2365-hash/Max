@@ -763,8 +763,13 @@ module.exports = {
     // responses cannot exceed Discord's initial interaction acknowledgement deadline.
     await ctx.defer(false);
 
-    // The model decides what the message means: chat, build a command, list, or delete.
-    const intent = await classify(prompt);
+    // Most ordinary questions are already chat: avoid a separate classifier API call.
+    // Only ambiguous command/action/repository/tool requests need intent classification.
+    const quick = quickIntent(prompt);
+    const needsClassification = /\\b(command|cmd|channel|role|slowmode|nickname|github|repo|terminal|calc|hash|base64|json|uuid|random|list|delete|remove|build|create|make)\\b/i.test(prompt);
+    const intent = quick || (wantsWeb(prompt)
+      ? { intent: 'search' }
+      : needsClassification ? await classify(prompt) : { intent: 'chat' });
     if (!['chat', 'search'].includes(intent.intent)) {
       if (!ctx.guild) return ctx.reply(err('Server only', 'Custom commands sirf server me ban sakte hain.'));
       const allowed = ctx.member?.permissions?.has?.('ManageGuild') || owners.isOwner(ctx.author.id);

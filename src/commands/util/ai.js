@@ -182,8 +182,8 @@ const TOOLS = [
   {
     key: 'workspace',
     title: 'Per-user cloud workspace',
-    count: 9,
-    list: 'workspace list/read/write/mkdir, restricted Python script execution, ZIP creation, Discord file delivery, allowlisted Python package installation and syntax checks',
+    count: 10,
+    list: 'workspace list/read/write/mkdir/delete, restricted Python script execution, ZIP creation, Discord file delivery, allowlisted Python package installation and syntax checks',
     who: 'sab; har Discord user ka alag workspace',
     use: ['`!ai workspace files dikhao`', '`!ai workspace me src/app.js banao`', '`!ai install python package requests`', '`!ai run workspace/main.py`', '`!ai make a zip of my project and send it`'],
   },
@@ -224,7 +224,7 @@ const CAPABILITIES = [
   'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, evidence-based website/API/DNS/GitHub verification, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
   'Toolbox: ' + toolbox.count + ' exact utility tools (text, encode, math, convert, date, dev, discord, fun) via toolbox_run. Use them for ANY calculation, unit/base/date/timezone conversion, hash/encoding, text transform, password/dice or Discord snowflake/permission/timestamp question instead of working it out in your head. Users can also type them directly (!ai slugify Hello World) and see everything with !ai tools toolbox.',
   'Verification tool: use verify_result for public website/API/DNS/GitHub checks. Report PASS, FAIL or UNVERIFIED with evidence. A passing availability check is not a security audit.',
-  'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir, workspace_command, workspace_run_python, workspace_zip and workspace_download. To create and run a Python script, write the .py file first, run it with workspace_run_python, then report the real output and exit code. The runner is deliberately restricted: standard-library allowlist only, no filesystem/network/subprocess/environment access, 5-second wall limit and 128 MB address-space limit. To deliver an artifact, create it in the workspace and call workspace_download; for ZIP requests call workspace_zip then workspace_download. ZIP/file delivery is limited to files in that user workspace and 5 MB. Python package installation remains allowlisted to requests, colorama, httpx, beautifulsoup4 and python-dateutil. Never access outside the requesting user workspace or claim an operation succeeded without its result.',
+  'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir/delete, workspace_command, workspace_run_python, workspace_zip and workspace_download. To create and run a Python script, write the .py file first, run it with workspace_run_python, then report the real output and exit code. The runner is deliberately restricted: standard-library allowlist only, no filesystem/network/subprocess/environment access, 5-second wall limit and 128 MB address-space limit. To deliver an artifact, create it in the workspace and call workspace_download; for ZIP requests call workspace_zip then workspace_download. ZIP/file delivery is limited to files in that user workspace and 5 MB. Python package installation remains allowlisted to requests, colorama, httpx, beautifulsoup4 and python-dateutil. Never access outside the requesting user workspace or claim an operation succeeded without its result.',
   'Discord tool actions are limited to channel_create, role_create, slowmode and say. The caller and MAX bot permissions are checked on every action; never claim success after a failed tool result.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
   'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
@@ -346,6 +346,7 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'workspace_read', description: 'Read a text file from the requesting Discord user\'s private workspace only.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['path'], additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_write', description: 'Create or update a text file in the requesting Discord user\'s private workspace only. Never writes outside it.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 }, content: { type: 'string', maxLength: 20000 } }, required: ['path', 'content'], additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_mkdir', description: 'Create a directory inside the requesting Discord user\'s private workspace only.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['path'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'workspace_delete', description: 'Delete one regular file from the requesting Discord user private workspace. Requires explicit user confirmation.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 }, confirm: { type: 'boolean' } }, required: ['path', 'confirm'], additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_run_python', description: 'Run a Python script already saved in the requesting user private workspace. Restricted computation sandbox: no filesystem, network, subprocess, environment or unrestricted imports. Use workspace_write first if the script needs to be created.', parameters: { type: 'object', properties: { file: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['file'], additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_zip', description: 'Create a ZIP archive from selected files/folders in the requesting user private workspace. After creating it, call workspace_download to send the ZIP as a Discord attachment.', parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20 }, name: { type: 'string', maxLength: 100 } }, additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_download', description: 'Send a file from the requesting user private workspace as a Discord attachment in the current channel. Use this after creating a file or ZIP when the user asks to receive/download it.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['path'], additionalProperties: false } } },
@@ -446,6 +447,9 @@ async function runAiTool(name, args, ctx) {
       return shellClient.write(ctx.author?.id, input.path, input.content);
     case 'workspace_mkdir':
       return shellClient.mkdir(ctx.author?.id, input.path);
+    case 'workspace_delete':
+      if (input.confirm !== true) return { ok: false, error: 'Explicit confirmation is required before deleting a workspace file.' };
+      return shellClient.remove(ctx.author?.id, input.path);
     case 'workspace_run_python':
       return shellClient.command(ctx.author?.id, 'run-python', { file: input.file });
     case 'workspace_zip':

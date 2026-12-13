@@ -17,7 +17,7 @@ const RATE_WINDOW = 60000;
 const RATE_LIMIT = 60;
 const PYTHON_PACKAGES = Object.freeze({
   requests: 'requests==2.32.3',
-  rich: 'rich==13.9.4',
+  colorama: 'colorama==0.4.6',
   httpx: 'httpx==0.27.2',
   beautifulsoup4: 'beautifulsoup4==4.12.3',
   'python-dateutil': 'python-dateutil==2.9.0.post0',

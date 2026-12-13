@@ -176,7 +176,11 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         const target = await resolveActionRole(guild, ctx, p.role, 0);
         const name = cleanName(p.name || p.newName, 90);
         if (!target || !name) return { ok: false, message: 'Role aur naya naam batao.' };
-        if (target.position >= (me?.roles?.highest?.position ?? 0)) return { ok: false, message: 'Wo role mere top role se upar hai.' };
+        if (target.id === guild.id || target.position >= (me?.roles?.highest?.position ?? 0)) return { ok: false, message: 'MAX cannot manage that role because of its position.' };
+        if (!isOwner) {
+          const actor = guild.members.cache.get(ctx.author.id) || await guild.members.fetch(ctx.author.id).catch(() => null);
+          if (actor?.roles?.highest && target.position >= actor.roles.highest.position) return { ok: false, message: 'Your highest role must be above the role you want to rename.' };
+        }
         await target.setName(name, `AI action by ${ctx.author.tag}`);
         db.recordAction({ guildId: guild.id, userId: target.id, moderatorId: ctx.author.id, action: 'ai:role_rename', reason: name });
         return { ok: true, message: `Role rename ho gaya: **${name}**` };
@@ -189,7 +193,11 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         const member = await resolveActionMember(guild, ctx, p.user, 0);
         const role = await resolveActionRole(guild, ctx, p.role, 1);
         if (!member || !role) return { ok: false, message: 'Member aur role dono batao.' };
-        if (role.position >= (me?.roles?.highest?.position ?? 0)) return { ok: false, message: 'Wo role mere top role se upar hai.' };
+        if (member.id === guild.ownerId || role.id === guild.id || role.position >= (me?.roles?.highest?.position ?? 0) || member.manageable === false) return { ok: false, message: 'MAX cannot manage that member or role because of Discord role hierarchy.' };
+        if (!isOwner) {
+          const actor = guild.members.cache.get(ctx.author.id) || await guild.members.fetch(ctx.author.id).catch(() => null);
+          if (actor?.roles?.highest && (member.roles.highest.position >= actor.roles.highest.position || role.position >= actor.roles.highest.position)) return { ok: false, message: 'Your highest role must be above both the target member and the role.' };
+        }
         if (action === 'role_add') await member.roles.add(role, `AI action by ${ctx.author.tag}`);
         else await member.roles.remove(role, `AI action by ${ctx.author.tag}`);
         db.recordAction({ guildId: guild.id, userId: member.id, moderatorId: ctx.author.id, action: `ai:${action}`, reason: role.name });
@@ -208,13 +216,20 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         const text = String(p.text || '').slice(0, 2000);
         if (!channel?.isTextBased?.() || !text) return { ok: false, message: 'Channel aur text batao.' };
         await channel.send({ content: text, allowedMentions: { parse: [] } });
+        db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:say', reason: text.slice(0, 120) });
         return { ok: true, message: `Message bhej diya: ${channel}` };
       }
       case 'nickname': {
         const member = await resolveActionMember(guild, ctx, p.user, 0);
         const name = cleanName(p.name, 32);
         if (!member || !name) return { ok: false, message: 'Member aur nickname batao.' };
+        if (member.id === guild.ownerId || member.manageable === false) return { ok: false, message: 'MAX cannot change that member nickname because of Discord role hierarchy.' };
+        if (!isOwner) {
+          const actor = guild.members.cache.get(ctx.author.id) || await guild.members.fetch(ctx.author.id).catch(() => null);
+          if (actor?.roles?.highest && member.roles.highest.position >= actor.roles.highest.position) return { ok: false, message: 'Your highest role must be above the target member.' };
+        }
         await member.setNickname(name, `AI action by ${ctx.author.tag}`);
+        db.recordAction({ guildId: guild.id, userId: member.id, moderatorId: ctx.author.id, action: 'ai:nickname', reason: name });
         return { ok: true, message: `Nickname set: ${member.user.tag} → ${name}` };
       }
       default:

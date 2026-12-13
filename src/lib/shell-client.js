@@ -43,13 +43,14 @@ async function request(method, route, userId, data) {
 }
 
 function command(userId, command, options = {}) {
-  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check'];
+  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'install-python-package'];
   if (!allowed.includes(command)) return Promise.resolve({ ok: false, error: 'Command is not allowed.' });
   return request('POST', '/v1/command', userId, {
     command,
     path: String(options.path || '.').slice(0, 300),
     language: String(options.language || '').slice(0, 20),
     file: String(options.file || '').slice(0, 300),
+    package: String(options.package || '').slice(0, 80),
   });
 }
 

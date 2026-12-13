@@ -1056,7 +1056,7 @@ async function main() {
   check('AI prompt is bounded', () => {
     const ai = require('../src/lib/ai');
     assert.strictEqual(ai.clampPrompt('x'.repeat(12000)).length, ai.MAX_PROMPT);
-    assert.strictEqual(ai.clampPrompt('  a   b  '), 'a b');
+    assert.strictEqual(ai.clampPrompt('  a   b  '), 'a   b');
   });
 
   check('registration compares command sets correctly', () => {

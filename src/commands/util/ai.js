@@ -489,6 +489,7 @@ async function deliverWorkspaceFile(ctx, relativePath) {
 
 module.exports = {
   promptFromContext,
+  WORKSPACE_INTENTS,
   name: 'ai',
   description: 'Ask MAX anything — !ai <question> (reply to continue)',
   category: 'util',
@@ -522,7 +523,7 @@ module.exports = {
       if (action === 'status') {
         const verified = ownerMode.isVerified(ctx.author.id);
         const active = ownerMode.isActive(ctx.author.id);
-        return ctx.reply(card({ tone: active ? 'ok' : 'neutral', emojiKey: 'max_ai', title: 'Owner Mode', body: `Verification: ${verified ? 'complete' : 'not complete'}\\nMode: ${active ? 'active' : 'off'}\\n${!verified ? 'Run !ai owner verify.' : !active ? 'Run !ai owner on.' : 'Owner-only GitHub tools are enabled.'}`, footer: 'Single immutable Discord account ID' }));
+        return ctx.reply(card({ tone: active ? 'ok' : 'neutral', emojiKey: 'max_ai', title: 'Owner Mode', body: `Verification: ${verified ? 'complete' : 'not complete'}\nMode: ${active ? 'active' : 'off'}\n${!verified ? 'Run !ai owner verify.' : !active ? 'Run !ai owner on.' : 'Owner-only GitHub tools are enabled.'}`, footer: 'Single immutable Discord account ID' }));
       }
       if (action === 'on' && !ownerMode.isVerified(ctx.author.id)) {
         return ctx.reply(err('Verification required', 'Run `!ai owner verify` first, then `!ai owner on`.'));
@@ -642,11 +643,11 @@ module.exports = {
       await ctx.defer(false);
       const listed = await shellClient.list(ctx.author.id, '.');
       return ctx.reply(listed.ok
-        ? card({ tone: 'info', emojiKey: 'max_dev', title: 'Your workspace', body: (listed.entries || []).map((entry) => (entry.type === 'directory' ? '📁 ' : '📄 ') + entry.name).join('\\n').slice(0, 2800) || 'Workspace is empty.', footer: 'Private per-user workspace' })
+        ? card({ tone: 'info', emojiKey: 'max_dev', title: 'Your workspace', body: (listed.entries || []).map((entry) => (entry.type === 'directory' ? '📁 ' : '📄 ') + entry.name).join('\n').slice(0, 2800) || 'Workspace is empty.', footer: 'Private per-user workspace' })
         : err('Workspace unavailable', listed.error || 'Could not list workspace files.'));
     }
 
-    const runPythonIntent = prompt.match(/\\b(?:run|execute|chalao?|chala)\\s+(?:the\\s+)?(?:python\\s+script\\s+)?([a-zA-Z0-9_./-]+\\.py)\\b/i);
+    const runPythonIntent = prompt.match(WORKSPACE_INTENTS.runPython);
     if (runPythonIntent) {
       await ctx.defer(false);
       const run = await shellClient.command(ctx.author.id, 'run-python', { file: runPythonIntent[1] });
@@ -660,7 +661,7 @@ module.exports = {
       }));
     }
 
-    const zipIntent = /\\b(?:zip|archive)\\b/i.test(prompt) && /\\b(?:workspace|project|files|folder|code)\\b/i.test(prompt);
+    const zipIntent = WORKSPACE_INTENTS.zip.test(prompt) && WORKSPACE_INTENTS.zipTarget.test(prompt);
     if (zipIntent) {
       await ctx.defer(false);
       const zipped = await shellClient.zip(ctx.author.id, [], 'workspace.zip');
@@ -671,7 +672,7 @@ module.exports = {
         : err('ZIP created but upload failed', delivered.error || 'Could not send the archive.'));
     }
 
-    const downloadIntent = prompt.match(/\\b(?:send|share|download|bhejo|bhej)\\b[\\s\\S]{0,80}?([a-zA-Z0-9_./-]+\\.(?:py|js|json|txt|md|html|css|zip|pdf|csv|png|jpg|webp))\\b/i);
+    const downloadIntent = prompt.match(WORKSPACE_INTENTS.download);
     if (downloadIntent) {
       await ctx.defer(false);
       const delivered = await deliverWorkspaceFile(ctx, downloadIntent[1]);
@@ -680,12 +681,12 @@ module.exports = {
         : err('File upload failed', delivered.error || 'Could not send that file.'));
     }
 
-    const explicitFile = prompt.match(/(?:create|make|banao|bana do)\\s+(?:a\\s+)?file\\s+([a-zA-Z0-9_./-]{1,180})\\s+(?:with\\s+content|content)\\s*[:：]\\s*([\\s\\S]+)/i);
+    const explicitFile = prompt.match(WORKSPACE_INTENTS.explicitFile);
     if (explicitFile) {
       await ctx.defer(false);
       const written = await shellClient.write(ctx.author.id, explicitFile[1], explicitFile[2]);
       if (!written.ok) return ctx.reply(err('File creation failed', written.error || 'Could not write the file.'));
-      const wantsDelivery = /\\b(send|share|download|bhejo|bhej)\\b/i.test(prompt);
+      const wantsDelivery = WORKSPACE_INTENTS.delivery.test(prompt);
       if (wantsDelivery) {
         const delivered = await deliverWorkspaceFile(ctx, explicitFile[1]);
         if (!delivered.ok) return ctx.reply(err('File created but upload failed', delivered.error || 'Could not send the file.'));
@@ -1022,4 +1023,13 @@ module.exports = {
   runAiTool,
   externalToolsAllowed,
   history,
+const WORKSPACE_INTENTS = {
+  runPython: /\b(?:run|execute|chalao?|chala)\s+(?:the\s+)?(?:python\s+script\s+)?([a-zA-Z0-9_./-]+\.py)\b/i,
+  zip: /\b(?:zip|archive)\b/i,
+  zipTarget: /\b(?:workspace|project|files|folder|code)\b/i,
+  download: /\b(?:send|share|download|bhejo|bhej)\b[\s\S]{0,80}?([a-zA-Z0-9_./-]+\.(?:py|js|json|txt|md|html|css|zip|pdf|csv|png|jpg|webp))\b/i,
+  explicitFile: /(?:create|make|banao|bana do)\s+(?:a\s+)?file\s+([a-zA-Z0-9_./-]{1,180})\s+(?:with\s+content|content)\s*[:：]\s*([\s\S]+)/i,
+  delivery: /\b(send|share|download|bhejo|bhej)\b/i,
+};
+
 };

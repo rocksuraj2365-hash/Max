@@ -7,7 +7,7 @@ configurable logging and a real test harness.
 - **Runtime:** Node.js 20+, discord.js v14, CommonJS
 - **Storage:** SQLite (`better-sqlite3`) with an automatic JSON-file fallback
 - **UI:** Components V2 only (`MessageFlags.IsComponentsV2`) — no legacy embeds
-- **Tests:** `npm run verify` — 1,176 checks, no live Discord needed
+- **Tests:** `npm run verify` — 1,181 checks, no live Discord needed
 
 > **Why 16 slash and 984 prefix-only?** Discord caps an app at **100 chat-input commands per
 > scope**, but a clean picker beats a full one. Slash is reserved for the **curated** commands —
@@ -70,6 +70,23 @@ own PC once — both only talk to Discord's API, so the host does not matter.
    role hierarchy regardless of the Administrator permission.
 4. **Logging** — run `/setlog modlog #mod-log` (and optionally `joinlog`, `leavelog`,
    `messagelog`, `automodlog`).
+
+## MAX AI verification and sandbox
+
+MAX exposes an evidence-based `verify_result` function to Groq tool calling:
+
+- `website`: checks a public HTTPS response and optional expected text/status.
+- `api`: checks a public HTTPS endpoint, response status and JSON validity.
+- `dns`: resolves public A/AAAA records and rejects private/special-use answers.
+- `github`: verifies a public repository and reports its default branch and metadata.
+
+The tool reports `PASS`, `FAIL` or `UNVERIFIED` with the checks and evidence. A passing uptime/API check is **not** a security audit. The existing HTTPS fetch restrictions still apply.
+
+### Shell prototype boundary
+
+The current `sandbox/terminal.py` and `src/lib/pyterm.js` intentionally provide a small allowlisted utility runner, not an unrestricted Linux shell. They do not provide arbitrary Bash, user-controlled Python/Node execution, `sudo`, `apt`, or unrestricted network access.
+
+Do not expose arbitrary scripts to the Discord bot process: it holds the bot token and other host secrets. A proper multi-user shell requires a separate sandbox runtime with OS-level isolation per user, strict resource/network limits, and persistent storage. Render Free's shared web-service filesystem and runtime do not provide those guarantees. The current prototype must not claim that arbitrary code execution, package installation, persistent workspaces, or 24/7 availability are available.
 
 ## The 1000 commands
 

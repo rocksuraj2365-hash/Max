@@ -34,6 +34,29 @@ const WORKSPACE_INTENTS = {
 };
 
 const history = new Map();
+const historyAt = new Map();
+const HISTORY_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_HISTORY_USERS = 500;
+
+function getHistory(key) {
+  const at = historyAt.get(key) || 0;
+  if (!at || Date.now() - at > HISTORY_TTL_MS) {
+    history.delete(key);
+    historyAt.delete(key);
+    return [];
+  }
+  return history.get(key) || [];
+}
+
+function setHistory(key, turns) {
+  history.set(key, turns.slice(-12));
+  historyAt.set(key, Date.now());
+  while (history.size > MAX_HISTORY_USERS) {
+    const oldest = history.keys().next().value;
+    history.delete(oldest);
+    historyAt.delete(oldest);
+  }
+}
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -831,8 +854,11 @@ module.exports = {
     }
 
     if (wantsReset(prompt)) {
-      history.delete(`${ctx.guildId}:${ctx.author.id}`);
-      return ctx.reply(card({ tone: 'ok', emojiKey: 'max_ok', title: 'Memory clear', body: 'Nayi baat shuru karo.' }));
+      const historyKey = `${ctx.guildId}:${ctx.author.id}`;
+      history.delete(historyKey);
+      historyAt.delete(historyKey);
+      const removedThreads = threads.forgetUser(ctx.author.id);
+      return ctx.reply(card({ tone: 'ok', emojiKey: 'max_ok', title: 'Memory clear', body: `In-memory chat history and ${removedThreads} saved reply thread(s) cleared. Nayi baat shuru karo.` }));
     }
 
     if (wantsStatus(prompt)) {
@@ -886,7 +912,7 @@ module.exports = {
     }
 
     const key = `${ctx.guildId}:${ctx.author.id}`;
-    const prior = history.get(key) || [];
+    const prior = getHistory(key);
     let question = prompt;
     let sources = [];
 
@@ -991,7 +1017,7 @@ module.exports = {
     }
 
     const turns = [...prior, { role: 'user', content: prompt }, { role: 'assistant', content: result.text }].slice(-12);
-    history.set(key, turns);
+    setHistory(key, turns);
     const count = bumpUsage(ctx.guildId, ctx.author.id);
 
     const payload = card({

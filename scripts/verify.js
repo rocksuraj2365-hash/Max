@@ -123,6 +123,19 @@ async function main() {
     };
     assert.strictEqual(aiCommand.promptFromContext(slashContext), 'owner verify');
   });
+  await checkAsync('!ai owner verify executes for the configured Discord account', async () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const ownerId = ownerAuth.PRIMARY_OWNER_ID;
+    ownerMode.setActive(ownerId, false);
+    const response = await aiCommand.execute({
+      rest: () => 'owner verify', string: () => null,
+      author: { id: ownerId, tag: 'ConfiguredOwner' },
+      reply: async (payload) => payload,
+    });
+    assert.match(JSON.stringify(response), /Owner verified/);
+    assert.strictEqual(ownerMode.isVerified(ownerId), true);
+  });
+
   check('toolbox listing tolerates model-invented category values', () => {
     const aiCommand = require('../src/commands/util/ai');
     const listTool = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'toolbox_list');

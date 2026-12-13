@@ -782,6 +782,16 @@ module.exports = {
           footer: `Groq unavailable: ${aiLib.explain(result)}`,
         }));
       }
+      if (sources.length) {
+        const rawResults = sources.map((item, index) => `[${index + 1}] ${item.title}\n${item.snippet}\n${item.url}`).join('\n\n');
+        return ctx.reply(card({
+          tone: 'info',
+          emojiKey: 'max_ai',
+          title: 'MAX • Search results (AI fallback)',
+          body: cut(rawResults, 2800),
+          footer: `Search completed; Groq unavailable: ${aiLib.explain(result)}`,
+        }));
+      }
       return ctx.reply(err('AI could not answer', aiLib.explain(result)));
     }
 

@@ -268,11 +268,15 @@ function fallbackAction(text) {
   const userMention = raw.match(/<@!?(\d{17,20})>/)?.[0] || null;
   const roleMention = raw.match(/<@&(\d{17,20})>/)?.[0] || null;
   const hash = raw.match(/#([\w-]{2,40})/)?.[1];
+  const channelName = raw.match(/(?:create|make|banao|bana)\\s+(?:a\\s+)?channel\\s+(?:named\\s+)?["'`]?([\\w-]{2,60})/i)?.[1]
+    || raw.match(/channel\\s+(?:banao|bana|create|make)\\s+["'`]?([\\w-]{2,60})/i)?.[1];
+  const roleName = raw.match(/(?:create|make|banao|bana)\\s+(?:a\\s+)?role\\s+(?:named\\s+)?["'`]?([\\w -]{2,60})/i)?.[1]
+    || raw.match(/role\\s+(?:banao|bana|create|make)\\s+["'`]?([\\w -]{2,60})/i)?.[1];
   const name = (quotedValues[0] || hash || '').trim();
 
   if (/channel/.test(t)) {
     if (/(delete|hatao|remove)/.test(t)) return { action: 'channel_delete', params: { name, confirm: /confirm/.test(t) } };
-    if (/(banao|bana|create|make)/.test(t)) return { action: 'channel_create', params: { name: name || 'new-channel', type: /voice|vc/.test(t) ? 'voice' : 'text' } };
+    if (/(banao|bana|create|make)/.test(t)) return { action: 'channel_create', params: { name: name || channelName || 'new-channel', type: /voice|vc/.test(t) ? 'voice' : 'text' } };
   }
   if (/role/.test(t)) {
     if (/(rename|naam badl|badlo)/.test(t)) {
@@ -281,7 +285,7 @@ function fallbackAction(text) {
       if (role && newName) return { action: 'role_rename', params: { role, name: newName } };
       return null;
     }
-    if (/(banao|bana|create|make)/.test(t)) return { action: 'role_create', params: { name: name || 'new-role' } };
+    if (/(banao|bana|create|make)/.test(t)) return { action: 'role_create', params: { name: name || roleName || 'new-role' } };
     if (/(add|de do|de|give)/.test(t) || /(remove|hatao|le lo)/.test(t)) {
       const quotedUser = quotedValues.length >= 2 ? quotedValues[0] : null;
       const quotedRole = quotedValues.length >= 2 ? quotedValues[1] : quotedValues[0] || null;

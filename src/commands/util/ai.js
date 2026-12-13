@@ -746,7 +746,7 @@ module.exports = {
       // Fetch is useful even when Groq is rate-limited: return the real page text
       // rather than discarding a successful HTTP response behind an AI error.
       if (ext === 'http_get' && externalResult?.ok) {
-        const pageText = String(externalResult.text || '').replace(/<script[\\s\\S]*?<\\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+        const pageText = String(externalResult.text || '').replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
         return ctx.reply(card({
           tone: 'info',
           emojiKey: 'max_ai',

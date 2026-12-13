@@ -126,7 +126,8 @@ const TOOL_NAMES = ['http_get', 'dns', 'github', 'diagnostics', 'guild', 'roles'
 function detectTool(text) {
   const t = String(text || '').toLowerCase();
   if (/\b(diagnostic|status|health|memory|ram|uptime|ping|setup|config|env)\b/.test(t)) return 'diagnostics';
-  if (/\b(member|members|kitne log|user count|server|guild)\b/.test(t)) return 'guild';
+  if (/\b(member|members|user|users)\b/.test(t) && !/\b(member count|user count|how many|kitne log|total members)\b/.test(t)) return null;
+  if (/\b(kitne log|user count|member count|how many members|total members|server|guild)\b/.test(t)) return 'guild';
   if (/\b(role|roles)\b/.test(t)) return 'roles';
   if (/\b(channel|channels)\b/.test(t)) return 'channels';
   if (/\b(case|cases|warn history|mod history)\b/.test(t)) return 'cases';

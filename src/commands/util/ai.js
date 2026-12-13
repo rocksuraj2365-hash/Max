@@ -1002,6 +1002,9 @@ module.exports = {
     // Read-only ops: the model gets the bot's real state when the question asks for it.
     const tool = ['http_get', 'dns', 'github'].includes(ext) ? null : ext;
     if (tool) {
+      if (tool === 'cases' && !externalToolsAllowed(ctx)) {
+        return ctx.reply(err('Tool access', 'Moderation case history is limited to server managers or the bot owner.'));
+      }
       const data = ops.run(tool, { client: ctx.client, guild: ctx.guild, memberId: ctx.author.id });
       if (data) {
         question = [

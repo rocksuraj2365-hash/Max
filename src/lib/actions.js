@@ -149,6 +149,9 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
       }
       case 'role_add':
       case 'role_remove': {
+        if (action === 'role_remove' && p.confirm !== true) {
+          return { ok: false, message: 'Confirmation required: repeat the request with confirm before removing a role.' };
+        }
         const member = await ctx.memberFor(0);
         const role = (await ctx.roleArg(1)) || guild.roles.cache.find((entry) => entry.name.toLowerCase() === String(p.role || '').toLowerCase());
         if (!member || !role) return { ok: false, message: 'Member aur role dono batao.' };

@@ -122,6 +122,11 @@ async function main() {
     assert.strictEqual(shellClient.config({ MAX_SHELL_URL: 'http://example.com', MAX_SHELL_TOKEN: 'x' }).reason, 'https-required');
     assert.strictEqual(shellClient.config({ MAX_SHELL_URL: 'https://example.com', MAX_SHELL_TOKEN: 'x' }).ok, true);
   });
+  check('workspace requests use the Groq tool path instead of the legacy calculator', () => {
+    const aiCommand = require('../src/commands/util/ai');
+    assert.deepStrictEqual(aiCommand.quickIntent('workspace files dikhao'), { intent: 'chat' });
+    assert.deepStrictEqual(aiCommand.quickIntent('node version check karo'), { intent: 'chat' });
+  });
   check('AI registers per-user workspace tools', () => {
     const aiCommand = require('../src/commands/util/ai');
     const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);

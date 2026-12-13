@@ -1012,6 +1012,9 @@ async function main() {
     assert.strictEqual(tools.isPrivateAddress('fe80::1'), true);
     assert.strictEqual(tools.isPrivateAddress('::ffff:127.0.0.1'), true);
     assert.strictEqual(tools.isPrivateAddress('2001:db8::1'), true);
+    assert.strictEqual(tools.isPrivateAddress('198.51.100.1'), true);
+    assert.strictEqual(tools.isPrivateAddress('203.0.113.1'), true);
+    assert.strictEqual(tools.isPrivateAddress('198.18.0.1'), true);
     assert.strictEqual(tools.isPrivateAddress('2606:4700:4700::1111'), false);
     assert.strictEqual(tools.isPrivateAddress('8.8.8.8'), false);
 
@@ -1021,6 +1024,7 @@ async function main() {
     assert.strictEqual((await tools.httpGet('https://169.254.169.254/latest/meta-data')).reason, 'private-address');
     assert.strictEqual((await tools.httpGet('not a url')).reason, 'invalid-url');
     assert.strictEqual((await tools.dnsLookup('localhost')).reason, 'blocked-host');
+    assert.strictEqual((await tools.dnsLookup('127.0.0.1')).reason, 'private-address');
     assert.strictEqual((await tools.githubRepo('not-a-repo')).reason, 'invalid-repo');
 
     assert.strictEqual(ops.detectTool('fetch https://discord.js.org'), 'http_get');

@@ -81,13 +81,13 @@ async function main() {
 
   // -------------------------------------------------------------- owner mode
   section('Single-account owner mode');
-  const owners = require('../src/lib/owners');
+  const ownerAuth = require('../src/lib/owners');
   const ownerMode = require('../src/lib/owner-mode');
   const repoWriter = require('../src/lib/repo-writer');
   check('only the configured immutable Discord ID is the owner', () => {
-    assert.strictEqual(owners.isOwner('1329092621083086874'), true);
-    assert.strictEqual(owners.isOwner('123456789012345678'), false);
-    assert.strictEqual(owners.isOwner('123456789012345678', { OWNER_IDS: '123456789012345678' }), false);
+    assert.strictEqual(ownerAuth.isOwner('1329092621083086874'), true);
+    assert.strictEqual(ownerAuth.isOwner('123456789012345678'), false);
+    assert.strictEqual(ownerAuth.isOwner('123456789012345678', { OWNER_IDS: '123456789012345678' }), false);
   });
   check('owner mode can only be activated by the configured owner', () => {
     assert.strictEqual(ownerMode.setActive('123456789012345678', true).ok, false);

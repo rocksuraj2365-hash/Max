@@ -173,7 +173,7 @@ async function classify(text) {
   const quick = quickIntent(text);
   if (quick) return quick;
   if (!aiLib.configured()) return { intent: 'chat' };
-  const result = await aiLib.ask({ system: CLASSIFIER, prompt: String(text).slice(0, 800), temperature: 0, maxTokens: 120 });
+  const result = await aiLib.ask({ system: CLASSIFIER, prompt: String(text).slice(0, 4000), temperature: 0, maxTokens: 120 });
   if (result.ok) {
     const match = result.text.match(/\{[\s\S]*\}/);
     if (match) {
@@ -232,7 +232,7 @@ async function planAction(text) {
   const quick = fallbackAction(text);
   if (quick) return quick;
   if (!aiLib.configured()) return null;
-  const result = await aiLib.ask({ system: ACTION_SYSTEM, prompt: String(text).slice(0, 600), temperature: 0, maxTokens: 200 });
+  const result = await aiLib.ask({ system: ACTION_SYSTEM, prompt: String(text).slice(0, 4000), temperature: 0, maxTokens: 200 });
   if (!result.ok) return null;
   const match = result.text.match(/\{[\s\S]*\}/);
   if (!match) return null;
@@ -696,7 +696,7 @@ module.exports = {
     const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}`, tools: AI_FUNCTION_TOOLS, executeTool: (name, args) => runAiTool(name, args, ctx), maxToolCalls: 4 });
     if (!result.ok) return ctx.reply(err('AI could not answer', aiLib.explain(result)));
 
-    const turns = [...prior, { role: 'user', content: prompt }, { role: 'assistant', content: result.text }].slice(-8);
+    const turns = [...prior, { role: 'user', content: prompt }, { role: 'assistant', content: result.text }].slice(-12);
     history.set(key, turns);
     const count = bumpUsage(ctx.guildId, ctx.author.id);
 

@@ -83,6 +83,25 @@ function boundedHistory(history) {
   return selected.reverse();
 }
 
+function toolExecutionFallback(results, model, offered) {
+  const lines = results.map(({ name, result }) => {
+    const failed = result && (result.ok === false || result.success === false);
+    const label = failed ? 'FAILED' : 'RESULT';
+    let detail;
+    try { detail = JSON.stringify(result ?? { ok: false, error: 'No result returned.' }); }
+    catch { detail = String(result); }
+    return `[${label}] ${name}: ${detail.slice(0, 1800)}`;
+  });
+  return {
+    ok: true,
+    text: 'The tool operation(s) ran, but the AI provider could not complete its follow-up response. Here are the actual results:\\n\\n' + lines.join('\\n\\n'),
+    model,
+    toolsUsed: results.length,
+    toolsOffered: offered,
+    degraded: true,
+  };
+}
+
 async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800, tools = [], executeTool = null, maxToolCalls = 4, toolChoice = 'auto' } = {}) {
   const { key, base } = config();
   if (!key) return { ok: false, reason: 'missing-key' };
@@ -103,6 +122,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
   for (const model of models) {
     const messages = baseMessages.slice();
     let executedTools = 0;
+    const toolResults = [];
     let finished = false;
 
     for (let round = 0; round <= maxCalls; round += 1) {
@@ -124,7 +144,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       } catch (error) {
         const timedOut = error?.name === 'TimeoutError' || /timeout/i.test(String(error?.message));
         lastFailure = { ok: false, reason: timedOut ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 300), model };
-        if (executedTools) return lastFailure;
+        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length);
         break;
       }
 
@@ -141,7 +161,8 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
         lastFailure = { ok: false, reason: 'http-' + res.status, detail, model };
         // Try the next configured model for transient provider failures. Once a tool
         // has run, stop rather than replaying a possibly state-changing operation.
-        if ((modelProblem || transientProviderError) && !executedTools) break;
+        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length);
+        if (modelProblem || transientProviderError) break;
         return lastFailure;
       }
 
@@ -150,7 +171,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
         payload = await res.json();
       } catch {
         lastFailure = { ok: false, reason: 'bad-json', model };
-        if (executedTools) return lastFailure;
+        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length);
         break;
       }
 
@@ -184,6 +205,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
             }
           }
           executedTools += 1;
+          toolResults.push({ name: name || 'unknown-tool', result });
           messages.push({
             role: 'tool',
             tool_call_id: call.id || ('max-tool-' + executedTools),
@@ -201,7 +223,7 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
       const answer = textValue || message.reasoning;
       if (!answer || typeof answer !== 'string') {
         lastFailure = { ok: false, reason: 'empty-answer', model };
-        if (executedTools) return lastFailure;
+        if (executedTools) return toolExecutionFallback(toolResults, model, tools.length);
         break;
       }
       finished = true;

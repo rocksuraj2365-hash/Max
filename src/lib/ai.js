@@ -137,8 +137,11 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
           detail = (await res.text().catch(() => '')).slice(0, 300);
         }
         const modelProblem = /model|decommission|does not exist|not found|not supported/i.test(detail) && (res.status === 400 || res.status === 404);
+        const transientProviderError = [408, 409, 429, 500, 502, 503, 504].includes(res.status);
         lastFailure = { ok: false, reason: 'http-' + res.status, detail, model };
-        if (modelProblem && !executedTools) break;
+        // Try the next configured model for transient provider failures. Once a tool
+        // has run, stop rather than replaying a possibly state-changing operation.
+        if ((modelProblem || transientProviderError) && !executedTools) break;
         return lastFailure;
       }
 

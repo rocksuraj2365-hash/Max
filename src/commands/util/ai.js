@@ -514,13 +514,22 @@ module.exports = {
       if (!owners.isOwner(ctx.author?.id)) return ctx.reply(err('Owner verification failed', 'This account is not the configured MAX owner.'));
       const action = ownerControl[1].toLowerCase();
       if (action === 'verify') {
-        return ctx.reply(card({ tone: 'ok', emojiKey: 'max_ok', title: 'Owner verified', body: 'Discord account ID matched the single configured owner ID. Use `!ai owner on` to activate the private Owner Mode.', footer: 'Username is not used for authentication' }));
+        const verified = ownerMode.verify(ctx.author.id);
+        return ctx.reply(verified.ok
+          ? card({ tone: 'ok', emojiKey: 'max_ok', title: 'Owner verified', body: 'Your immutable Discord account ID matched the configured owner. Verification is now saved. Run `!ai owner on` to activate Owner Mode.', footer: 'Username/display name are never used for authentication' })
+          : err('Owner verification failed', 'The Discord account ID did not match the configured owner.'));
       }
       if (action === 'status') {
-        return ctx.reply(card({ tone: ownerMode.isActive(ctx.author.id) ? 'ok' : 'neutral', emojiKey: 'max_ai', title: 'Owner Mode', body: ownerMode.isActive(ctx.author.id) ? 'Active. Owner-only GitHub and workspace tools are available.' : 'Off. Verify with `!ai owner verify`, then activate with `!ai owner on`.', footer: 'Single-account access control' }));
+        const verified = ownerMode.isVerified(ctx.author.id);
+        const active = ownerMode.isActive(ctx.author.id);
+        return ctx.reply(card({ tone: active ? 'ok' : 'neutral', emojiKey: 'max_ai', title: 'Owner Mode', body: `Verification: ${verified ? 'complete' : 'not complete'}\\nMode: ${active ? 'active' : 'off'}\\n${!verified ? 'Run !ai owner verify.' : !active ? 'Run !ai owner on.' : 'Owner-only GitHub tools are enabled.'}`, footer: 'Single immutable Discord account ID' }));
+      }
+      if (action === 'on' && !ownerMode.isVerified(ctx.author.id)) {
+        return ctx.reply(err('Verification required', 'Run `!ai owner verify` first, then `!ai owner on`.'));
       }
       const changed = ownerMode.setActive(ctx.author.id, action === 'on');
-      return ctx.reply(card({ tone: changed.enabled ? 'ok' : 'warn', emojiKey: 'max_ai', title: changed.enabled ? 'Owner Mode enabled' : 'Owner Mode disabled', body: changed.enabled ? 'Owner-only AI tools are now enabled for this Discord account.' : 'Owner-only AI tools are disabled.', footer: 'All allowlists and workspace boundaries remain enforced' }));
+      if (!changed.ok) return ctx.reply(err('Owner Mode failed', changed.error === 'owner-not-verified' ? 'Run `!ai owner verify` first.' : 'Could not update Owner Mode.'));
+      return ctx.reply(card({ tone: changed.enabled ? 'ok' : 'warn', emojiKey: 'max_ai', title: changed.enabled ? 'Owner Mode enabled' : 'Owner Mode disabled', body: changed.enabled ? 'Owner-only GitHub tools are enabled for this verified Discord account.' : 'Owner-only AI tools are disabled.', footer: 'Workspace boundaries and tool allowlists remain enforced' }));
     }
     const isVerifiedOwnerMode = owners.isOwner(ctx.author?.id) && ownerMode.isActive(ctx.author?.id);
 

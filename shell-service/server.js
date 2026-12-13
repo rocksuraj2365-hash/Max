@@ -1,0 +1,252 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+
+const PORT = Number(process.env.PORT) || 10000;
+const TOKEN = process.env.SHELL_API_TOKEN || '';
+const ROOT = path.resolve(process.env.WORKSPACE_ROOT || '/workspace/users');
+const MAX_BODY = 64 * 1024;
+const MAX_FILE = 256 * 1024;
+const MAX_WORKSPACE = 5 * 1024 * 1024;
+const MAX_FILES = 100;
+const RATE_WINDOW = 60000;
+const RATE_LIMIT = 60;
+const rates = new Map();
+
+function send(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(body);
+}
+
+function equalSecret(a, b) {
+  const left = Buffer.from(String(a || ''));
+  const right = Buffer.from(String(b || ''));
+  return left.length === right.length && left.length > 0 && crypto.timingSafeEqual(left, right);
+}
+
+function authorized(req) {
+  const header = String(req.headers.authorization || '');
+  return Boolean(TOKEN) && header.startsWith('Bearer ') && equalSecret(header.slice(7), TOKEN);
+}
+
+function rateAllowed(key) {
+  const now = Date.now();
+  const entry = rates.get(key) || { start: now, count: 0 };
+  if (now - entry.start >= RATE_WINDOW) { entry.start = now; entry.count = 0; }
+  entry.count += 1;
+  rates.set(key, entry);
+  return entry.count <= RATE_LIMIT;
+}
+
+async function bodyJson(req) {
+  let data = '';
+  for await (const chunk of req) {
+    data += chunk;
+    if (Buffer.byteLength(data) > MAX_BODY) throw new Error('request-too-large');
+  }
+  return data ? JSON.parse(data) : {};
+}
+
+function validUserId(value) { return /^\d{17,20}$/.test(String(value || '')); }
+
+function safeRelative(value) {
+  const raw = String(value || '').replace(/\\/g, '/');
+  if (!raw || raw.startsWith('/') || raw.includes('\0')) throw new Error('invalid-path');
+  const parts = raw.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..' || !/^[\p{L}\p{N}._ -]{1,80}$/u.test(part))) {
+    throw new Error('invalid-path');
+  }
+  return parts;
+}
+
+async function userRoot(userId) {
+  if (!validUserId(userId)) throw new Error('invalid-user-id');
+  const root = path.join(ROOT, userId);
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  return root;
+}
+
+async function resolveSafe(root, relative, createParents = false) {
+  const parts = safeRelative(relative);
+  let current = root;
+  for (let i = 0; i < parts.length; i += 1) {
+    current = path.join(current, parts[i]);
+    if (i < parts.length - 1 && createParents) await fs.mkdir(current, { recursive: true, mode: 0o700 });
+    try {
+      const stat = await fs.lstat(current);
+      if (stat.isSymbolicLink()) throw new Error('symlink-blocked');
+      if (i < parts.length - 1 && !stat.isDirectory()) throw new Error('not-a-directory');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  const resolved = path.resolve(current);
+  if (!resolved.startsWith(root + path.sep)) throw new Error('path-escape-blocked');
+  return current;
+}
+
+async function workspaceStats(root) {
+  let bytes = 0;
+  let files = 0;
+  async function walk(dir) {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const stat = await fs.lstat(full);
+      if (stat.isSymbolicLink()) throw new Error('symlink-blocked');
+      if (stat.isDirectory()) await walk(full);
+      else if (stat.isFile()) { files += 1; bytes += stat.size; }
+    }
+  }
+  await walk(root);
+  return { bytes, files };
+}
+
+async function listDirectory(root, relative) {
+  const dir = relative === '.' ? root : await resolveSafe(root, relative);
+  const stat = await fs.lstat(dir);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('not-a-directory');
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  return entries.slice(0, 200).map((entry) => ({
+    name: entry.name,
+    type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'unsupported',
+  }));
+}
+
+function runFixed(file, args, cwd) {
+  return new Promise((resolve) => {
+    execFile(file, args, {
+      cwd,
+      timeout: 5000,
+      maxBuffer: 16384,
+      env: { PATH: process.env.PATH || '/usr/bin:/bin', HOME: cwd, LANG: 'C.UTF-8' },
+      windowsHide: true,
+    }, (error, stdout, stderr) => {
+      resolve({
+        ok: !error,
+        exitCode: Number.isInteger(error && error.code) ? error.code : error ? 1 : 0,
+        output: String(stdout || stderr || (error ? error.message : 'OK')).slice(0, 4000),
+      });
+    });
+  });
+}
+
+async function command(userId, input) {
+  const root = await userRoot(userId);
+  const cmd = String(input.command || '').toLowerCase();
+  const relative = String(input.path || '.');
+  const cwd = relative === '.' ? root : await resolveSafe(root, relative);
+  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check'];
+  if (!allowed.includes(cmd)) return { ok: false, error: 'command-not-allowed', allowed };
+  if (cmd === 'help') return { ok: true, output: allowed.join(', '), note: 'Restricted workspace utility API; not an unrestricted shell.' };
+  if (cmd === 'pwd') return { ok: true, output: relative === '.' ? '/workspace' : '/workspace/' + relative };
+  if (cmd === 'ls') return { ok: true, entries: await listDirectory(root, relative) };
+  const versions = {
+    'python-version': ['python3', ['--version']],
+    'node-version': ['node', ['--version']],
+    'npm-version': ['npm', ['--version']],
+    'pip-version': ['python3', ['-m', 'pip', '--version']],
+    'git-version': ['git', ['--version']],
+    'curl-version': ['curl', ['--version']],
+    'bash-version': ['bash', ['--version']],
+  };
+  if (versions[cmd]) return runFixed(versions[cmd][0], versions[cmd][1], root);
+  if (cmd === 'git-init') return runFixed('git', ['init'], root);
+  if (cmd === 'git-status') return runFixed('git', ['status', '--short', '--branch'], cwd);
+  if (cmd === 'syntax-check') {
+    const lang = String(input.language || '').toLowerCase();
+    const file = await resolveSafe(root, String(input.file || ''));
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.size > MAX_FILE) throw new Error('invalid-file');
+    if (lang === 'python' && file.endsWith('.py')) return runFixed('python3', ['-m', 'py_compile', file], root);
+    if (lang === 'javascript' && /\.(c?js|mjs)$/.test(file)) return runFixed('node', ['--check', file], root);
+    return { ok: false, error: 'language-extension-mismatch' };
+  }
+  return { ok: false, error: 'not-implemented' };
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  if (req.method === 'GET' && url.pathname === '/health') {
+    return send(res, 200, { ok: true, service: 'MAX Workspace API', version: '0.1.0', features: ['per-user-files', 'safe-commands', 'python-node-syntax-check', 'git-status'], persistence: 'ephemeral-render-free', arbitraryExecution: false });
+  }
+  if (!TOKEN) return send(res, 503, { ok: false, error: 'service-not-configured' });
+  if (!authorized(req)) return send(res, 401, { ok: false, error: 'unauthorized' });
+
+  let input = {};
+  if (req.method === 'POST') {
+    try { input = await bodyJson(req); }
+    catch (error) { return send(res, 400, { ok: false, error: error.message === 'request-too-large' ? 'request-too-large' : 'invalid-json' }); }
+  }
+  const userId = String(input.userId || url.searchParams.get('userId') || '');
+  if (!validUserId(userId)) return send(res, 400, { ok: false, error: 'invalid-user-id' });
+  if (!rateAllowed(userId)) return send(res, 429, { ok: false, error: 'rate-limit' });
+
+  try {
+    if (req.method === 'POST' && url.pathname === '/v1/command') return send(res, 200, await command(userId, input));
+    if (req.method === 'POST' && url.pathname === '/v1/files/write') {
+      const root = await userRoot(userId);
+      const content = String(input.content === undefined ? '' : input.content);
+      if (Buffer.byteLength(content) > MAX_FILE) return send(res, 413, { ok: false, error: 'file-too-large' });
+      const target = await resolveSafe(root, String(input.path || ''), true);
+      try { if ((await fs.lstat(target)).isSymbolicLink()) throw new Error('symlink-blocked'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const stats = await workspaceStats(root);
+      const previous = await fs.stat(target).catch(() => null);
+      if (!previous && stats.files >= MAX_FILES) return send(res, 413, { ok: false, error: 'file-count-limit' });
+      if (stats.bytes - (previous ? previous.size : 0) + Buffer.byteLength(content) > MAX_WORKSPACE) return send(res, 413, { ok: false, error: 'workspace-quota' });
+      await fs.writeFile(target, content, { encoding: 'utf8', mode: 0o600 });
+      return send(res, 200, { ok: true, path: String(input.path), bytes: Buffer.byteLength(content) });
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/files/read') {
+      const root = await userRoot(userId);
+      const target = await resolveSafe(root, url.searchParams.get('path') || '');
+      const stat = await fs.lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_FILE) return send(res, 400, { ok: false, error: 'invalid-file' });
+      return send(res, 200, { ok: true, path: url.searchParams.get('path'), content: await fs.readFile(target, 'utf8') });
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/files/list') {
+      const root = await userRoot(userId);
+      const relative = url.searchParams.get('path') || '.';
+      return send(res, 200, { ok: true, path: relative, entries: await listDirectory(root, relative) });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/files/mkdir') {
+      const root = await userRoot(userId);
+      const target = await resolveSafe(root, String(input.path || ''), true);
+      await fs.mkdir(target, { recursive: true, mode: 0o700 });
+      return send(res, 200, { ok: true, path: String(input.path) });
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/files/delete') {
+      const root = await userRoot(userId);
+      const target = await resolveSafe(root, String(input.path || ''));
+      const stat = await fs.lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink()) return send(res, 400, { ok: false, error: 'only-regular-files-can-be-deleted' });
+      await fs.unlink(target);
+      return send(res, 200, { ok: true, deleted: String(input.path) });
+    }
+    return send(res, 404, { ok: false, error: 'not-found' });
+  } catch (error) {
+    return send(res, 400, { ok: false, error: String(error && error.message || 'request-failed').slice(0, 160) });
+  }
+}
+
+async function main() {
+  await fs.mkdir(ROOT, { recursive: true, mode: 0o700 });
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch(() => send(res, 500, { ok: false, error: 'internal-error' }));
+  });
+  server.listen(PORT, '0.0.0.0', () => console.log('[max-workspace] listening on ' + PORT));
+  process.on('SIGTERM', () => server.close(() => process.exit(0)));
+}
+
+if (require.main === module) main().catch((error) => { console.error(error); process.exit(1); });
+module.exports = { handle, command, safeRelative, validUserId };

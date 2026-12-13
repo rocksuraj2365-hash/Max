@@ -328,6 +328,33 @@ async function main() {
     }
   });
 
+  await checkAsync('AI fallback formats toolbox results as readable text instead of raw JSON', async () => {
+    const aiLib = require('../src/lib/ai');
+    const keys = ['AI_API_KEY', 'AI_PROVIDER', 'AI_BASE_URL', 'AI_MODEL'];
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    const originalFetch = global.fetch;
+    process.env.AI_API_KEY = 'test-key';
+    process.env.AI_PROVIDER = 'openai-compatible';
+    process.env.AI_BASE_URL = 'https://ai.example.test/v1';
+    process.env.AI_MODEL = 'single-model';
+    let calls = 0;
+    global.fetch = async () => {
+      calls += 1;
+      if (calls === 1) return new Response(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: 'tool-1', type: 'function', function: { name: 'toolbox_list', arguments: '{}' } }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ error: { message: 'provider unavailable' } }), { status: 429, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+      const result = await aiLib.ask({ prompt: 'show tools', tools: [{ type: 'function', function: { name: 'toolbox_list', parameters: { type: 'object', properties: {} } } }], executeTool: async () => ({ ok: true, categories: [{ name: 'text', count: 17 }], tools: [{ name: 'slugify', usage: 'slugify <text>', description: 'Create a URL-safe slug' }] }), maxToolCalls: 2 });
+      assert.strictEqual(result.ok, true);
+      assert.match(result.text, /Categories: text \(17\)/);
+      assert.match(result.text, /slugify <text>/);
+      assert.doesNotMatch(result.text, /\"categories\"\s*:/);
+    } finally {
+      global.fetch = originalFetch;
+      for (const key of keys) { if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; }
+    }
+  });
+
   check('restricted Python runner executes simple scripts and blocks host/network imports', () => {
     const runner = path.join(ROOT, 'shell-service', 'python-runner.py');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'max-python-'));

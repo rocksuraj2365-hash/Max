@@ -63,7 +63,12 @@ async function handle(client, message) {
   const ref = message.reference?.messageId;
   const thread = ref ? threads.get(ref) : null;
   if (thread) {
-    const history = thread.userId === message.author.id ? thread.history || [] : [];
+    // A saved reply thread belongs to its creator and original channel/server.
+    // Do not let another member attach to it or carry context across channels.
+    if (String(thread.userId || '') !== String(message.author.id || '')) return false;
+    if (thread.guildId && String(thread.guildId) !== String(message.guild.id)) return false;
+    if (thread.channelId && String(thread.channelId) !== String(message.channel.id)) return false;
+    const history = thread.history || [];
     const commandTools = aiTools();
     const toolCtx = toolContext(client, message);
     const requiresDiscordAction = /(?:create|make|banao|bana\s*do).{0,35}\b(channel|role)\b|\b(channel|role)\b.{0,35}(?:create|make|banao|bana\s*do)|\bslowmode\b|\b(send|post|bhej|bhejo)\b.{0,50}\b(channel|message)\b/i.test(message.content);

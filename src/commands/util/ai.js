@@ -184,7 +184,7 @@ const TOOLS = [
     key: 'workspace',
     title: 'Per-user cloud workspace',
     count: 10,
-    list: 'workspace list/read/write/mkdir/delete, restricted Python script execution, ZIP creation, Discord file delivery, allowlisted Python package installation and syntax checks',
+    list: 'workspace list/read/write/mkdir/delete, restricted Python script execution, ZIP creation, Discord file delivery and syntax checks',
     who: 'sab; har Discord user ka alag workspace',
     use: ['`!ai workspace files dikhao`', '`!ai workspace me src/app.js banao`', '`!ai install python package requests`', '`!ai run workspace/main.py`', '`!ai make a zip of my project and send it`'],
   },
@@ -678,28 +678,8 @@ module.exports = {
       }));
     }
 
-    // depend on Groq classification/tool calling being available.
-    const packageInstall = prompt.match(/\b(?:pip\s+install|install(?:\s+the)?\s+(?:python\s+)?package)\s+([a-z0-9-]+)/i);
-    if (packageInstall) {
-      await ctx.defer(false);
-      const packageName = packageInstall[1].toLowerCase();
-      const installed = await shellClient.command(ctx.author.id, 'install-python-package', { package: packageName });
-      if (!installed.ok) {
-        const allowedPackages = ['requests', 'colorama', 'httpx', 'beautifulsoup4', 'python-dateutil'];
-        return ctx.reply(err(
-          'Python package install failed',
-          installed.error === 'package-not-allowed'
-            ? `Allowed packages: ${allowedPackages.map((name) => '`' + name + '`').join(', ')}.`
-            : installed.error || 'Workspace package installation failed.',
-        ));
-      }
-      return ctx.reply(card({
-        tone: 'ok',
-        emojiKey: 'max_ok',
-        title: 'Python package installed',
-        body: `Installed ${installed.installed || installed.package} in your private workspace at ${installed.path || '.python-packages'}.`,
-        footer: 'Allowlisted packages • restricted Python runner • workspace quota applies',
-      }));
+    if (/\b(?:pip\s+install|install(?:\s+the)?\s+(?:python\s+)?package)\b/i.test(prompt)) {
+      return ctx.reply(err('Package installation disabled', 'MAX runs Python in a restricted standard-library-only sandbox. Third-party packages are not installed or imported because they can access network and filesystem APIs.'));
     }
 
     // Simple workspace operations are routed directly so Groq rate limits cannot block them.

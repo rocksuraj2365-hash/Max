@@ -72,7 +72,7 @@ function validUserId(value) { return /^\d{17,20}$/.test(String(value || '')); }
 
 function safeRelative(value) {
   const raw = String(value || '').replace(/\\/g, '/');
-  if (!raw || raw.startsWith('/') || raw.includes('\0')) throw new Error('invalid-path');
+  if (!raw || raw.length > 300 || raw.startsWith('/') || raw.includes('\0')) throw new Error('invalid-path');
   const parts = raw.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || !/^[\p{L}\p{N}._ -]{1,80}$/u.test(part))) {
     throw new Error('invalid-path');
@@ -267,9 +267,6 @@ async function command(userId, input) {
     'bash-version': ['bash', ['--version']],
   };
   if (versions[cmd]) return runFixed(versions[cmd][0], versions[cmd][1], root);
-  if (cmd === 'install-python-package') {
-    return { ok: false, error: 'package-install-disabled', note: 'The restricted Python runner intentionally exposes only audited standard-library modules. Third-party packages are not made importable because they can access network or filesystem APIs.' };
-  }
   if (cmd === 'git-init') return runFixed('git', ['init'], root);
   if (cmd === 'git-status') return runFixed('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.hooksPath=/dev/null', 'status', '--short', '--branch'], cwd);
   if (cmd === 'syntax-check') {

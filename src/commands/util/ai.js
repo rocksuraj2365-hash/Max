@@ -18,6 +18,12 @@ const owners = require('../../lib/owners');
 const ownerMode = require('../../lib/owner-mode');
 
 const DEFAULT_DAILY_LIMIT = 40;
+
+function promptFromContext(ctx) {
+  // Prefix commands split the free-text prompt into positional args; join all of them.
+  // Slash commands provide one string option, which is also handled by rest(0).
+  return (ctx.rest(0) || ctx.string(0) || '').trim();
+}
 const history = new Map();
 
 function today() {
@@ -482,6 +488,7 @@ async function deliverWorkspaceFile(ctx, relativePath) {
 }
 
 module.exports = {
+  promptFromContext,
   name: 'ai',
   description: 'Ask MAX anything — !ai <question> (reply to continue)',
   category: 'util',
@@ -495,7 +502,7 @@ module.exports = {
   ],
 
   async execute(ctx) {
-    const prompt = (ctx.string(0) || ctx.rest(0) || '').trim();
+    const prompt = promptFromContext(ctx);
 
     if (!prompt) {
       return ctx.reply(err('Kuch pucho', '`!ai kya haal hai` — bas ek hi command, sab kuch isi se.'));

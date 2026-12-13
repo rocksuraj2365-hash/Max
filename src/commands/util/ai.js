@@ -494,6 +494,30 @@ module.exports = {
       }));
     }
 
+    // Package installs are deterministic workspace operations; don't make them
+    // depend on Groq classification/tool calling being available.
+    const packageInstall = prompt.match(/\\b(?:pip\\s+install|install(?:\\s+the)?\\s+(?:python\\s+)?package)\\s+([a-z0-9-]+)/i);
+    if (packageInstall) {
+      const packageName = packageInstall[1].toLowerCase();
+      const installed = await shellClient.command(ctx.author.id, 'install-python-package', { package: packageName });
+      if (!installed.ok) {
+        const allowedPackages = ['requests', 'colorama', 'httpx', 'beautifulsoup4', 'python-dateutil'];
+        return ctx.reply(err(
+          'Python package install failed',
+          installed.error === 'package-not-allowed'
+            ? `Allowed packages: ${allowedPackages.map((name) => '`' + name + '`').join(', ')}.`
+            : installed.error || 'Workspace package installation failed.',
+        ));
+      }
+      return ctx.reply(card({
+        tone: 'ok',
+        emojiKey: 'max_ok',
+        title: 'Python package installed',
+        body: `Installed ${installed.installed || installed.package} in your private workspace at ${installed.path || '.python-packages'}.`,
+        footer: 'Binary-wheel allowlist • workspace quota applies • script execution remains disabled',
+      }));
+    }
+
     // The model decides what the message means: chat, build a command, list, or delete.
     const intent = await classify(prompt);
     if (!['chat', 'search'].includes(intent.intent)) {

@@ -229,7 +229,7 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         const seconds = Math.max(0, Math.min(21600, Number(p.seconds) || 0));
         const channel = await resolveActionChannel(guild, ctx, p.channel);
         if (!channel?.setRateLimitPerUser) return { ok: false, message: 'Target text channel nahi mila.' };
-        const actor = ctx.member || await guild.members.fetch(ctx.author.id).catch(() => null);
+        const actor = guild.members.cache.get(ctx.author.id) || await guild.members.fetch(ctx.author.id).catch(() => null);
         const channelGate = checkChannelPermissions(channel, actor, me, ['ManageChannels']);
         if (!channelGate.ok) return { ok: false, message: channelGate.message };
         await channel.setRateLimitPerUser(seconds, `AI action by ${ctx.author.tag}`);
@@ -240,7 +240,7 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         const channel = await resolveActionChannel(guild, ctx, p.channel);
         const text = String(p.text || '').slice(0, 2000);
         if (!channel?.isTextBased?.() || !text) return { ok: false, message: 'Target text channel aur message batao.' };
-        const actor = ctx.member || await guild.members.fetch(ctx.author.id).catch(() => null);
+        const actor = guild.members.cache.get(ctx.author.id) || await guild.members.fetch(ctx.author.id).catch(() => null);
         const channelGate = checkChannelPermissions(channel, actor, me, ['ViewChannel', 'SendMessages']);
         if (!channelGate.ok) return { ok: false, message: channelGate.message };
         await channel.send({ content: text, allowedMentions: { parse: [] } });

@@ -259,7 +259,7 @@ async function command(userId, input) {
   const cmd = String(input.command || '').toLowerCase();
   const relative = String(input.path || '.');
   const cwd = relative === '.' ? root : await resolveSafe(root, relative);
-  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'install-python-package', 'run-python'];
+  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'run-python'];
   if (!allowed.includes(cmd)) return { ok: false, error: 'command-not-allowed', allowed };
   if (cmd === 'help') return { ok: true, output: allowed.join(', '), note: 'Restricted workspace utility API; Python execution is limited to a no-network, no-filesystem runner.' };
   if (cmd === 'run-python') return runPython(userId, input);
@@ -277,34 +277,6 @@ async function command(userId, input) {
   if (versions[cmd]) return runFixed(versions[cmd][0], versions[cmd][1], root);
   if (cmd === 'install-python-package') {
     return { ok: false, error: 'package-install-disabled', note: 'The restricted Python runner intentionally exposes only audited standard-library modules. Third-party packages are not made importable because they can access network or filesystem APIs.' };
-  }
-  if (false && cmd === 'install-python-package') {
-    const packageName = String(input.package || '').trim().toLowerCase();
-    const spec = PYTHON_PACKAGES[packageName];
-    if (!spec) {
-      return { ok: false, error: 'package-not-allowed', allowed: Object.keys(PYTHON_PACKAGES) };
-    }
-    const target = path.join(root, '.python-packages');
-    await fs.mkdir(target, { recursive: true, mode: 0o700 });
-    const result = await runFixed('python3', [
-      '-m', 'pip', 'install', '--no-input', '--no-cache-dir',
-      '--disable-pip-version-check', '--only-binary=:all:', '--no-compile',
-      '--target', target, spec,
-    ], root, 60000);
-    if (!result.ok) return { ...result, package: packageName };
-    const stats = await workspaceStats(root);
-    if (stats.bytes > MAX_WORKSPACE || stats.files > MAX_FILES) {
-      await fs.rm(target, { recursive: true, force: true });
-      return { ok: false, error: 'workspace-quota', note: 'Package removed because the workspace quota would be exceeded.' };
-    }
-    return {
-      ok: true,
-      package: packageName,
-      installed: spec,
-      path: '.python-packages',
-      output: result.output,
-      note: 'Wheel-only install into this user workspace. The restricted script runner currently exposes only its standard-library allowlist.',
-    };
   }
   if (cmd === 'git-init') return runFixed('git', ['init'], root);
   if (cmd === 'git-status') return runFixed('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.hooksPath=/dev/null', 'status', '--short', '--branch'], cwd);

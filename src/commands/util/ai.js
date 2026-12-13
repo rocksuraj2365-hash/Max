@@ -766,7 +766,7 @@ module.exports = {
     // Most ordinary questions are already chat: avoid a separate classifier API call.
     // Only ambiguous command/action/repository/tool requests need intent classification.
     const quick = quickIntent(prompt);
-    const needsClassification = /\\b(command|cmd|channel|role|slowmode|nickname|github|repo|terminal|calc|hash|base64|json|uuid|random|list|delete|remove|build|create|make)\\b/i.test(prompt);
+    const needsClassification = /\b(command|cmd|channel|role|slowmode|nickname|github|repo|terminal|calc|hash|base64|json|uuid|random|list|delete|remove|build|create|make)\b/i.test(prompt);
     const intent = quick || (wantsWeb(prompt)
       ? { intent: 'search' }
       : needsClassification ? await classify(prompt) : { intent: 'chat' });

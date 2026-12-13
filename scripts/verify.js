@@ -1255,6 +1255,29 @@ async function main() {
     }
   });
 
+  await checkAsync('saved AI reply threads reject other users and foreign channels', async () => {
+    const aiReply = require('../src/lib/ai-reply');
+    const threads = require('../src/lib/ai-threads');
+    const savedKey = process.env.AI_API_KEY;
+    process.env.AI_API_KEY = 'test-thread-owner-guard';
+    threads.remember('thread-owner-guard', { userId: 'thread-owner', guildId: 'guild-a', channelId: 'channel-a', history: [] });
+    try {
+      const message = {
+        guild: { id: 'guild-a' }, channel: { id: 'channel-a' },
+        author: { id: 'different-user', bot: false },
+        reference: { messageId: 'thread-owner-guard' }, content: 'continue',
+      };
+      assert.strictEqual(await aiReply.handle({}, message), false);
+      message.author.id = 'thread-owner';
+      message.channel.id = 'channel-b';
+      assert.strictEqual(await aiReply.handle({}, message), false);
+    } finally {
+      threads.forget('thread-owner-guard');
+      if (savedKey === undefined) delete process.env.AI_API_KEY;
+      else process.env.AI_API_KEY = savedKey;
+    }
+  });
+
   await checkAsync('a reply to an AI message is handled, a normal message is not', async () => {
     const aiReply = require('../src/lib/ai-reply');
     const plain = { content: 'hello', author: { id: '1', bot: false }, reference: null };

@@ -145,6 +145,16 @@ async function main() {
     assert.strictEqual(aiCommand.wantsTools('tools check karna'), true);
     assert.strictEqual(aiCommand.wantsTools('show available tools'), true);
   });
+  await checkAsync('AI moderation case tool denies ordinary members', async () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const result = await aiCommand.runAiTool('get_recent_mod_cases', { limit: 5 }, {
+      guild: { id: 'private-cases-guild' }, author: { id: '111111111111111111' },
+      member: { permissions: { has: () => false } },
+    });
+    assert.strictEqual(result.ok, false);
+    assert.match(result.error, /server managers/i);
+  });
+
   await checkAsync('workspace deletion tool requires explicit confirmation', async () => {
     const aiCommand = require('../src/commands/util/ai');
     const schema = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'workspace_delete');

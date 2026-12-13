@@ -381,6 +381,12 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'toolbox_list', description: 'List toolbox tools. Without a category: every tool name grouped by category. With a category: each tool with its usage format.', parameters: { type: 'object', properties: { category: { type: 'string', maxLength: 24, description: 'Optional exact category: text, encode, math, convert, date, dev, discord, fun. Omit it to list all categories.' } }, additionalProperties: false } } },
 ];
 
+function userExplicitlyConfirmed(text) {
+  const value = String(text || '').trim();
+  if (/\b(?:don['’]?t|dont|do not|without|no)\b.{0,24}\bconfirm\b|\bconfirm\b.{0,24}\b(?:not|isn['’]?t|isnt|is not|unnecessary)\b/i.test(value)) return false;
+  return /\bconfirm\b/i.test(value);
+}
+
 function externalToolsAllowed(ctx) {
   const permissions = ctx.memberPermissions || ctx.member?.permissions;
   return owners.isOwner(ctx.author?.id) || Boolean(permissions?.has?.('ManageGuild'));
@@ -470,7 +476,7 @@ async function runAiTool(name, args, ctx) {
     case 'workspace_mkdir':
       return shellClient.mkdir(ctx.author?.id, input.path);
     case 'workspace_delete':
-      if (input.confirm !== true || !/(?:^|\s)confirm(?:\s|$)/i.test(String(ctx.userPrompt || ''))) return { ok: false, error: 'Confirmation required: the original user request must explicitly contain the word confirm before deleting a workspace file.' };
+      if (input.confirm !== true || !userExplicitlyConfirmed(ctx.userPrompt)) return { ok: false, error: 'Confirmation required: the original user request must explicitly confirm deletion of this workspace file.' };
       return shellClient.remove(ctx.author?.id, input.path);
     case 'workspace_run_python':
       return shellClient.command(ctx.author?.id, 'run-python', { file: input.file });
@@ -519,7 +525,7 @@ async function runAiTool(name, args, ctx) {
       const action = String(input.action || '');
       if (!Object.prototype.hasOwnProperty.call(actions.ACTIONS, action)) return { ok: false, error: 'That Discord action is not in the action registry.' };
       if (!ctx.guild) return { ok: false, error: 'Discord actions require a server.' };
-      const userConfirmed = /(?:^|\\s)confirm(?:\\s|$)/i.test(String(ctx.userPrompt || ''));
+      const userConfirmed = userExplicitlyConfirmed(ctx.userPrompt);
       const params = {
         name: String(input.name || '').slice(0, 90),
         type: input.type === 'voice' ? 'voice' : 'text',
@@ -831,7 +837,7 @@ module.exports = {
             fields: [{ name: 'Actions', value: Object.keys(actions.ACTIONS).join(', ') }],
           }));
         }
-        const result = await actions.run(plan.action, plan.params, ctx, { isOwner: owners.isOwner(ctx.author.id) });
+        const result = await actions.run(plan.action, plan.params, { ...ctx, explicitConfirmation: userExplicitlyConfirmed(prompt) }, { isOwner: owners.isOwner(ctx.author.id) });
         return ctx.reply(
           result.ok
             ? card({ tone: 'ok', emojiKey: 'max_spark', title: 'Done', body: result.message, footer: `${ctx.author.tag} • action logged` })

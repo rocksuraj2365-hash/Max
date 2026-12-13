@@ -927,6 +927,11 @@ async function main() {
     assert.strictEqual(String(calc.output).trim(), '22');
     const hash = await pyterm.run('hash hello');
     assert.match(String(hash.output), /^sha256:[0-9a-f]{32}$/);
+    assert.strictEqual(pyterm.evaluateArithmetic('2 + 2 * 10'), 22);
+    assert.strictEqual(pyterm.evaluateArithmetic('(8 - 2) / 3'), 2);
+    assert.strictEqual(pyterm.evaluateArithmetic('1 / 0'), null);
+    assert.strictEqual(pyterm.jsFallback('calc', ['2', '+', '2', '*', '10']), '22');
+    assert.strictEqual(pyterm.jsFallback('calc', ['1;process.exit()']), null);
     const blocked = pyterm.run('rm -rf /');
     assert.strictEqual(blocked.ok, false);
     const injection = await pyterm.run("calc __import__('os').system('id')");

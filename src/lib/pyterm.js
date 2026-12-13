@@ -17,6 +17,38 @@ const TIMEOUT_MS = 2000;
 const MAX_OUT = 2000;
 const COMMANDS = ['help', 'calc', 'hash', 'b64', 'json', 'uuid', 'rand', 'stats'];
 
+function evaluateArithmetic(expression) {
+  const compact = String(expression).replace(/\s+/g, '');
+  const tokens = compact.match(/(?:\d+(?:\.\d*)?|\.\d+|[()+\-*/%])/g) || [];
+  if (!tokens.length || tokens.join('') !== compact) return null;
+  let index = 0;
+  function primary() {
+    const token = tokens[index++];
+    if (token === '+' || token === '-') { const value = primary(); return token === '-' ? -value : value; }
+    if (token === '(') { const value = expressionValue(); if (tokens[index++] !== ')') throw new Error('missing-close-paren'); return value; }
+    if (token === undefined || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)) throw new Error('expected-number');
+    return Number(token);
+  }
+  function term() {
+    let value = primary();
+    while (tokens[index] === '*' || tokens[index] === '/' || tokens[index] === '%') {
+      const op = tokens[index++], right = primary();
+      value = op === '*' ? value * right : op === '/' ? value / right : value % right;
+    }
+    return value;
+  }
+  function expressionValue() {
+    let value = term();
+    while (tokens[index] === '+' || tokens[index] === '-') {
+      const op = tokens[index++], right = term();
+      value = op === '+' ? value + right : value - right;
+    }
+    return value;
+  }
+  try { const value = expressionValue(); return index === tokens.length && Number.isFinite(value) ? value : null; }
+  catch { return null; }
+}
+
 function jsFallback(cmd, args) {
   const text = args.join(' ');
   switch (cmd) {
@@ -39,9 +71,8 @@ function jsFallback(cmd, args) {
       return `chars=${text.length} words=${(text.match(/\S+/g) || []).length} lines=${text.split('\n').length}`;
     case 'calc': {
       if (!/^[\d\s+\-*/().%]+$/.test(text)) return null;
-      // eslint-disable-next-line no-new-func
-      const value = Function(`"use strict";return (${text})`)();
-      return Number.isFinite(value) ? String(value) : null;
+      const value = evaluateArithmetic(text);
+      return value === null ? null : String(value);
     }
     case 'json':
       try {
@@ -84,4 +115,4 @@ function run(raw) {
   });
 }
 
-module.exports = { run, COMMANDS, SCRIPT, jsFallback, MAX_OUT };
+module.exports = { run, COMMANDS, SCRIPT, jsFallback, evaluateArithmetic, MAX_OUT };

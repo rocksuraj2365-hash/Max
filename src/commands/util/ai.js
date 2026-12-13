@@ -264,26 +264,43 @@ async function classify(text) {
 function fallbackAction(text) {
   const raw = String(text || '');
   const t = raw.toLowerCase();
-  const quoted = raw.match(/["'`]#?([\w\s-]{2,40})["'`]/)?.[1];
+  const quotedValues = [...raw.matchAll(/["'`]#?([\w\s-]{2,40})["'`]/g)].map((match) => match[1].trim());
+  const userMention = raw.match(/<@!?(\d{17,20})>/)?.[0] || null;
+  const roleMention = raw.match(/<@&(\d{17,20})>/)?.[0] || null;
   const hash = raw.match(/#([\w-]{2,40})/)?.[1];
-  const name = (quoted || hash || '').trim();
+  const name = (quotedValues[0] || hash || '').trim();
 
   if (/channel/.test(t)) {
     if (/(delete|hatao|remove)/.test(t)) return { action: 'channel_delete', params: { name, confirm: /confirm/.test(t) } };
     if (/(banao|bana|create|make)/.test(t)) return { action: 'channel_create', params: { name: name || 'new-channel', type: /voice|vc/.test(t) ? 'voice' : 'text' } };
   }
   if (/role/.test(t)) {
-    if (/(rename|naam badl|badlo)/.test(t)) return { action: 'role_rename', params: { name: name || '' } };
+    if (/(rename|naam badl|badlo)/.test(t)) {
+      const role = roleMention || (quotedValues.length >= 2 ? quotedValues[0] : null);
+      const newName = quotedValues.length >= 2 ? quotedValues[1] : null;
+      if (role && newName) return { action: 'role_rename', params: { role, name: newName } };
+      return null;
+    }
     if (/(banao|bana|create|make)/.test(t)) return { action: 'role_create', params: { name: name || 'new-role' } };
-    if (/(add|de do|de|give)/.test(t)) return { action: 'role_add', params: {} };
-    if (/(remove|hatao|le lo)/.test(t)) return { action: 'role_remove', params: {} };
+    if (/(add|de do|de|give)/.test(t) || /(remove|hatao|le lo)/.test(t)) {
+      const quotedUser = quotedValues.length >= 2 ? quotedValues[0] : null;
+      const quotedRole = quotedValues.length >= 2 ? quotedValues[1] : quotedValues[0] || null;
+      const user = userMention || quotedUser || (roleMention ? quotedUser : null);
+      const role = roleMention || quotedRole;
+      if (!user || !role) return null; // Let the AI planner resolve ambiguous names.
+      return { action: /(remove|hatao|le lo)/.test(t) ? 'role_remove' : 'role_add', params: { user, role, confirm: /confirm/.test(t) } };
+    }
   }
   if (/slowmode/.test(t)) {
     const seconds = Number((raw.match(/(\d{1,5})\s*(s|sec|secs|second|m|min)?/i) || [])[1]);
     const unit = /m|min/i.test((raw.match(/(\d{1,5})\s*(m|min)/i) || [])[0] || '') ? 60 : 1;
     return { action: 'slowmode', params: { seconds: (seconds || 10) * unit } };
   }
-  if (/nickname/.test(t)) return { action: 'nickname', params: {} };
+  if (/nickname/.test(t)) {
+    const newName = quotedValues.at(-1);
+    if (userMention && newName) return { action: 'nickname', params: { user: userMention, name: newName } };
+    return null;
+  }
   if (/(bhej|bhejo|send|post)/.test(t)) {
     const parts = raw.split(/[:：]/);
     const text2 = (parts.length > 1 ? parts.slice(1).join(':') : raw.replace(/^.*?\b(bhej\w*|send|post)\b\s*/i, '')).trim();

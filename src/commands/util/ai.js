@@ -1024,6 +1024,7 @@ module.exports = {
   TOOL_TOTAL,
   wantsTools,
   promptFromContext,
+  WORKSPACE_INTENTS,
   wantsLimit,
   wantsWeb,
   wantsStatus,

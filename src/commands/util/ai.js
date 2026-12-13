@@ -24,6 +24,15 @@ function promptFromContext(ctx) {
   // Slash commands provide one string option, which is also handled by rest(0).
   return (ctx.rest(0) || ctx.string(0) || '').trim();
 }
+const WORKSPACE_INTENTS = {
+  runPython: /\b(?:run|execute|chalao?|chala)\s+(?:the\s+)?(?:python\s+script\s+)?([a-zA-Z0-9_./-]+\.py)\b/i,
+  zip: /\b(?:zip|archive)\b/i,
+  zipTarget: /\b(?:workspace|project|files|folder|code)\b/i,
+  download: /\b(?:send|share|download|bhejo|bhej)\b[\s\S]{0,80}?([a-zA-Z0-9_./-]+\.(?:py|js|json|txt|md|html|css|zip|pdf|csv|png|jpg|webp))\b/i,
+  explicitFile: /(?:create|make|banao|bana do)\s+(?:a\s+)?file\s+([a-zA-Z0-9_./-]{1,180})\s+(?:with\s+content|content)\s*[:：]\s*([\s\S]+)/i,
+  delivery: /\b(send|share|download|bhejo|bhej)\b/i,
+};
+
 const history = new Map();
 
 function today() {
@@ -1023,13 +1032,5 @@ module.exports = {
   runAiTool,
   externalToolsAllowed,
   history,
-const WORKSPACE_INTENTS = {
-  runPython: /\b(?:run|execute|chalao?|chala)\s+(?:the\s+)?(?:python\s+script\s+)?([a-zA-Z0-9_./-]+\.py)\b/i,
-  zip: /\b(?:zip|archive)\b/i,
-  zipTarget: /\b(?:workspace|project|files|folder|code)\b/i,
-  download: /\b(?:send|share|download|bhejo|bhej)\b[\s\S]{0,80}?([a-zA-Z0-9_./-]+\.(?:py|js|json|txt|md|html|css|zip|pdf|csv|png|jpg|webp))\b/i,
-  explicitFile: /(?:create|make|banao|bana do)\s+(?:a\s+)?file\s+([a-zA-Z0-9_./-]{1,180})\s+(?:with\s+content|content)\s*[:：]\s*([\s\S]+)/i,
-  delivery: /\b(send|share|download|bhejo|bhej)\b/i,
-};
 
 };

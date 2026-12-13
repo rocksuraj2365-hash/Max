@@ -89,13 +89,19 @@ async function main() {
     assert.strictEqual(ownerAuth.isOwner('123456789012345678'), false);
     assert.strictEqual(ownerAuth.isOwner('123456789012345678', { OWNER_IDS: '123456789012345678' }), false);
   });
-  check('owner mode can only be activated by the configured owner', () => {
+  check('owner verification is persisted and required before Owner Mode', () => {
+    const ownerId = '1329092621083086874';
+    assert.strictEqual(ownerMode.isVerified(ownerId), false);
+    assert.strictEqual(ownerMode.setActive(ownerId, true).error, 'owner-not-verified');
+    assert.strictEqual(ownerMode.verify('123456789012345678').ok, false);
+    assert.strictEqual(ownerMode.verify(ownerId).ok, true);
+    assert.strictEqual(ownerMode.isVerified(ownerId), true);
     assert.strictEqual(ownerMode.setActive('123456789012345678', true).ok, false);
-    assert.strictEqual(ownerMode.setActive('1329092621083086874', true).enabled, true);
-    assert.strictEqual(ownerMode.isActive('1329092621083086874'), true);
+    assert.strictEqual(ownerMode.setActive(ownerId, true).enabled, true);
+    assert.strictEqual(ownerMode.isActive(ownerId), true);
     assert.strictEqual(ownerMode.isActive('123456789012345678'), false);
-    ownerMode.setActive('1329092621083086874', false);
-    assert.strictEqual(ownerMode.isActive('1329092621083086874'), false);
+    ownerMode.setActive(ownerId, false);
+    assert.strictEqual(ownerMode.isActive(ownerId), false);
   });
   check('GitHub writes are scoped and owner authentication files stay protected', () => {
     assert.strictEqual(repoWriter.safePath('src/commands/util/ai.js', { write: true }), 'src/commands/util/ai.js');

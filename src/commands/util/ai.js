@@ -700,12 +700,13 @@ module.exports = {
 
     await ctx.defer(false);
 
-    if ((wantsWeb(prompt) || intent.intent === 'search') && searchLib.provider()) {
+    if (wantsWeb(prompt) || intent.intent === 'search') {
       const found = await searchLib.search(prompt, { limit: 5 });
-      if (found.ok) {
-        sources = found.results;
-        question = [`Sawaal: ${prompt}`, 'In results ko use karo, [1] [2] se cite karo, short rakho.', searchLib.asContext(found)].join('\n\n');
+      if (!found.ok) {
+        return ctx.reply(warn('Web search unavailable', searchLib.explain(found)));
       }
+      sources = found.results;
+      question = [`Sawaal: ${prompt}`, 'In results ko use karo, [1] [2] se cite karo, short rakho.', searchLib.asContext(found)].join('\n\n');
     }
 
     // External read-only tools (safe curl / dns / github). Owner or managers only.

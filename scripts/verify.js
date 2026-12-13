@@ -869,7 +869,8 @@ async function main() {
     const plan = command.fallbackAction('create a channel #rules');
     assert.deepStrictEqual(plan, { action: 'channel_create', params: { name: 'rules', type: 'text' } });
     assert.strictEqual(command.fallbackAction('slowmode 30').params.seconds, 30);
-    assert.strictEqual(command.fallbackAction('role banao Moderator').action, 'role_create');
+    assert.deepStrictEqual(command.fallbackAction('role banao Moderator'), { action: 'role_create', params: { name: 'Moderator' } });
+    assert.deepStrictEqual(command.fallbackAction('create a channel rules'), { action: 'channel_create', params: { name: 'rules', type: 'text' } });
     assert.deepStrictEqual(command.fallbackAction('give <@222222222222222222> <@&333333333333333333> role'), { action: 'role_add', params: { user: '<@222222222222222222>', role: '<@&333333333333333333>', confirm: false } });
     assert.deepStrictEqual(command.fallbackAction('remove role <@222222222222222222> <@&333333333333333333> confirm'), { action: 'role_remove', params: { user: '<@222222222222222222>', role: '<@&333333333333333333>', confirm: true } });
     assert.strictEqual(command.fallbackAction('give role to a member'), null);

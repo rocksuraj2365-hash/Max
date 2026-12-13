@@ -7,7 +7,7 @@ configurable logging and a real test harness.
 - **Runtime:** Node.js 20+, discord.js v14, CommonJS
 - **Storage:** SQLite (`better-sqlite3`) with an automatic JSON-file fallback
 - **UI:** Components V2 only (`MessageFlags.IsComponentsV2`) — no legacy embeds
-- **Tests:** `npm run verify` — 1,181 checks, no live Discord needed
+- **Tests:** `npm run verify` — 1,232 checks, no live Discord needed
 
 > **Why 16 slash and 984 prefix-only?** Discord caps an app at **100 chat-input commands per
 > scope**, but a clean picker beats a full one. Slash is reserved for the **curated** commands —

@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates coreutils curl findutils git grep python3 python3-pip prlimit sed tar unzip \
+    bash ca-certificates coreutils curl findutils git grep python3 python3-pip util-linux sed tar unzip \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /workspace/users \
     && chown -R node:node /workspace

@@ -1,13 +1,14 @@
 FROM node:22-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates coreutils curl findutils git grep python3 python3-pip sed tar unzip \
+    bash ca-certificates coreutils curl findutils git grep python3 python3-pip util-linux sed tar unzip \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /workspace/users \
     && chown -R node:node /workspace
 
 WORKDIR /app
 COPY --chown=node:node server.js ./server.js
+COPY --chown=node:node python-runner.py ./python-runner.py
 ENV NODE_ENV=production
 ENV PORT=10000
 ENV WORKSPACE_ROOT=/workspace/users

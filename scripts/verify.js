@@ -870,6 +870,10 @@ async function main() {
     assert.deepStrictEqual(plan, { action: 'channel_create', params: { name: 'rules', type: 'text' } });
     assert.strictEqual(command.fallbackAction('slowmode 30').params.seconds, 30);
     assert.strictEqual(command.fallbackAction('role banao Moderator').action, 'role_create');
+    assert.deepStrictEqual(command.fallbackAction('give <@222222222222222222> <@&333333333333333333> role'), { action: 'role_add', params: { user: '<@222222222222222222>', role: '<@&333333333333333333>', confirm: false } });
+    assert.deepStrictEqual(command.fallbackAction('remove role <@222222222222222222> <@&333333333333333333> confirm'), { action: 'role_remove', params: { user: '<@222222222222222222>', role: '<@&333333333333333333>', confirm: true } });
+    assert.strictEqual(command.fallbackAction('give role to a member'), null);
+    assert.deepStrictEqual(command.fallbackAction('rename role "Moderator" "Mod"'), { action: 'role_rename', params: { role: 'Moderator', name: 'Mod' } });
     assert.strictEqual(command.fallbackAction('channel me message bhejo: hello everyone').params.text, ' hello everyone'.trim());
     assert.strictEqual(command.promptFromContext({ rest: (from) => ['owner', 'verify'].slice(from).join(' '), string: () => null }), 'owner verify');
     const { run: runAction } = actions;

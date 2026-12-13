@@ -97,6 +97,7 @@ function wantsLimit(text) {
 /** Fast path: obvious build/list/delete requests skip the classifier round-trip. */
 function quickIntent(text) {
   const t = String(text || '').toLowerCase();
+  const informational = /^(?:how (?:do|can|to)|what (?:is|are|does)|why|explain|tell me how|can you explain)\\b/.test(t);
   if (/github|repo/.test(t) && /(file|code|script).*(banao|bana|create|likho|push|likh)|(banao|likho|push).*(file|code|script)/.test(t)) return { intent: 'repo' };
   if (/\b(workspace|cloud files|my workspace|node version|python version|git status|syntax check)\b/.test(t)) return { intent: 'chat' };
   if (/^(calc|hash|b64|json|uuid|rand|stats)\b/.test(t) || /\bterminal\b|run command/.test(t)) return { intent: 'terminal' };

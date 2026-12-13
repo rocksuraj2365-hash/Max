@@ -1088,6 +1088,7 @@ async function main() {
     assert.strictEqual(ops.detectTool('dns resolve karo discord.com'), 'dns');
     assert.strictEqual(ops.detectTool('github repo stats'), 'github');
     assert.strictEqual(ops.detectTool('show member info'), null);
+    assert.strictEqual(ops.detectTool('what is this member status'), null);
     assert.strictEqual(ops.detectTool('how many members in this server'), 'guild');
     assert.strictEqual(ops.extractArg('fetch https://discord.js.org/guide'), 'https://discord.js.org/guide');
     assert.strictEqual(ops.extractArg('repo rocksuraj2365-hash/Max dekho'), 'rocksuraj2365-hash/Max');

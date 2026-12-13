@@ -125,8 +125,9 @@ const TOOL_NAMES = ['http_get', 'dns', 'github', 'diagnostics', 'guild', 'roles'
 /** Which tool a plain-language question is asking for. */
 function detectTool(text) {
   const t = String(text || '').toLowerCase();
-  if (/\b(diagnostic|status|health|memory|ram|uptime|ping|setup|config|env)\b/.test(t)) return 'diagnostics';
+  // Member/user questions must not be swallowed by broad words like "status" or "server".
   if (/\b(member|members|user|users)\b/.test(t) && !/\b(member count|user count|how many|kitne log|kitne members|total members)\b/.test(t)) return null;
+  if (/\b(diagnostic|status|health|memory|ram|uptime|ping|setup|config|env)\b/.test(t)) return 'diagnostics';
   if (/\b(kitne log|kitne members|user count|member count|how many members|total members|server|guild)\b/.test(t)) return 'guild';
   if (/\b(role|roles)\b/.test(t)) return 'roles';
   if (/\b(channel|channels)\b/.test(t)) return 'channels';

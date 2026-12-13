@@ -386,7 +386,7 @@ function externalToolsAllowed(ctx) {
   return owners.isOwner(ctx.author?.id) || Boolean(permissions?.has?.('ManageGuild'));
 }
 
-async function runAiTool(name, args, { ...ctx, userPrompt: prompt }) {
+async function runAiTool(name, args, ctx) {
   const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
   switch (name) {
     case 'get_bot_diagnostics':

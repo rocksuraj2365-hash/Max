@@ -293,7 +293,7 @@ async function command(userId, input) {
     };
   }
   if (cmd === 'git-init') return runFixed('git', ['init'], root);
-  if (cmd === 'git-status') return runFixed('git', ['status', '--short', '--branch'], cwd);
+  if (cmd === 'git-status') return runFixed('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'core.hooksPath=/dev/null', 'status', '--short', '--branch'], cwd);
   if (cmd === 'syntax-check') {
     const lang = String(input.language || '').toLowerCase();
     const file = await resolveSafe(root, String(input.file || ''));

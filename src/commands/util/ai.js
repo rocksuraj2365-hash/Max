@@ -1013,6 +1013,7 @@ module.exports = {
   TOOLS,
   TOOL_TOTAL,
   wantsTools,
+  promptFromContext,
   wantsLimit,
   wantsWeb,
   wantsStatus,

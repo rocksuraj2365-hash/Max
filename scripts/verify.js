@@ -104,6 +104,32 @@ async function main() {
     assert.strictEqual(result.status, 'UNVERIFIED');
   });
 
+  // ------------------------------------------------------ per-user workspace API
+  section('Per-user workspace safety');
+  const workspaceService = require('../shell-service/server');
+  const shellClient = require('../src/lib/shell-client');
+  check('workspace accepts Discord snowflakes only', () => {
+    assert.strictEqual(workspaceService.validUserId('123456789012345678'), true);
+    assert.strictEqual(workspaceService.validUserId('../etc/passwd'), false);
+  });
+  check('workspace path validator rejects traversal and absolute paths', () => {
+    assert.throws(() => workspaceService.safeRelative('../secret'));
+    assert.throws(() => workspaceService.safeRelative('/etc/passwd'));
+    assert.deepStrictEqual(workspaceService.safeRelative('src/app.js'), ['src', 'app.js']);
+  });
+  check('workspace client requires HTTPS and a configured bearer token', () => {
+    assert.strictEqual(shellClient.config({}).ok, false);
+    assert.strictEqual(shellClient.config({ MAX_SHELL_URL: 'http://example.com', MAX_SHELL_TOKEN: 'x' }).reason, 'https-required');
+    assert.strictEqual(shellClient.config({ MAX_SHELL_URL: 'https://example.com', MAX_SHELL_TOKEN: 'x' }).ok, true);
+  });
+  check('AI registers per-user workspace tools', () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);
+    for (const name of ['workspace_command', 'workspace_list', 'workspace_read', 'workspace_write', 'workspace_mkdir']) {
+      assert.ok(names.includes(name), name + ' missing');
+    }
+  });
+
   // --------------------------------------------------------------- modules
   section('Module wiring');
   const { loadAllCommands } = require('../src/lib/commands');

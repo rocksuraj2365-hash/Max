@@ -248,12 +248,12 @@ async function main() {
     const runner = path.join(ROOT, 'shell-service', 'python-runner.py');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'max-python-'));
     const safeFile = path.join(dir, 'safe.py');
-    fs.writeFileSync(safeFile, 'import math\\nprint(math.sqrt(81))\\n');
+    fs.writeFileSync(safeFile, 'import math\nprint(math.sqrt(81))\n');
     const safe = spawnSync('python3', ['-I', '-S', runner, safeFile], { encoding: 'utf8', timeout: 5000 });
     assert.strictEqual(safe.status, 0, safe.stderr || safe.stdout);
     assert.match(safe.stdout, /9/);
     const blockedFile = path.join(dir, 'blocked.py');
-    fs.writeFileSync(blockedFile, 'import os\\nprint("should not run")\\n');
+    fs.writeFileSync(blockedFile, 'import os\nprint("should not run")\n');
     const blocked = spawnSync('python3', ['-I', '-S', runner, blockedFile], { encoding: 'utf8', timeout: 5000 });
     assert.notStrictEqual(blocked.status, 0);
     assert.match(blocked.stdout, /Import blocked/);

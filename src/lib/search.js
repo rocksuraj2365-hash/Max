@@ -178,22 +178,38 @@ async function callSearx(query, base, limit) {
 async function search(query, { limit = 5, env = process.env } = {}) {
   const q = String(query || '').slice(0, MAX_QUERY).trim();
   if (!q) return { ok: false, reason: 'empty-query' };
-  const which = provider(env);
 
-  try {
-    if (which === 'keyless') return await callFirecrawl(q, '', limit);
-    if (which === 'tavily') return await callTavily(q, env.TAVILY_API_KEY, limit);
-    if (which === 'serper') return await callSerper(q, env.SERPER_API_KEY, limit);
-    if (which === 'firecrawl') return await callFirecrawl(q, env.FIRECRAWL_API_KEY, limit);
-    if (which === 'exa') return await callExa(q, env.EXA_API_KEY, limit);
-    if (which === 'searx') return await callSearx(q, env.SEARX_URL, limit);
-    return await callBrave(q, env.BRAVE_API_KEY, limit);
-  } catch (error) {
-    const timeout = /timeout/i.test(String(error?.message));
-    return { ok: false, reason: timeout ? 'timeout' : 'network', detail: String(error?.message || error).slice(0, 200) };
+  // Try every configured provider in priority order. A single exhausted free tier
+  // must not prevent the next provider (or keyless Firecrawl) from answering.
+  const candidates = ORDER.filter((name) => name === 'keyless' || Boolean(env[ENV_KEY[name]]));
+  const failures = [];
+  for (const name of candidates) {
+    try {
+      let result;
+      if (name === 'tavily') result = await callTavily(q, env.TAVILY_API_KEY, limit);
+      else if (name === 'serper') result = await callSerper(q, env.SERPER_API_KEY, limit);
+      else if (name === 'firecrawl') result = await callFirecrawl(q, env.FIRECRAWL_API_KEY, limit);
+      else if (name === 'exa') result = await callExa(q, env.EXA_API_KEY, limit);
+      else if (name === 'searx') result = await callSearx(q, env.SEARX_URL, limit);
+      else if (name === 'brave') result = await callBrave(q, env.BRAVE_API_KEY, limit);
+      else result = await callFirecrawl(q, '', limit);
+      if (result.ok) return result;
+      failures.push({ provider: name, reason: result.reason || 'unknown' });
+    } catch (error) {
+      failures.push({
+        provider: name,
+        reason: /timeout/i.test(String(error?.message)) ? 'timeout' : 'network',
+      });
+    }
   }
+  const last = failures[failures.length - 1] || { reason: 'no-provider' };
+  return {
+    ok: false,
+    reason: last.reason,
+    detail: failures.map((item) => item.provider + ':' + item.reason).join(', ').slice(0, 240),
+    tried: failures.map((item) => item.provider),
+  };
 }
-
 /** Plain-text context for the model, with numbered sources. */
 function asContext(result) {
   if (!result?.ok || !result.results.length) return '';
@@ -220,7 +236,7 @@ function explain(result) {
       if (String(result.reason).startsWith('http-401') || String(result.reason).startsWith('http-403')) {
         return 'The search provider rejected the key (401/403).';
       }
-      if (String(result.reason).startsWith('http-429')) return 'Search quota exhausted (free tier) — thodi der baad ya key daal ke try karo.';
+      if (String(result.reason).startsWith('http-429')) return `Search providers unavailable or rate-limited after fallback${result.detail ? ` (${result.detail})` : ''}. Add another provider key or retry later.`;
       return `Search failed (${result.reason}).`;
   }
 }

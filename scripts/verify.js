@@ -245,7 +245,7 @@ async function main() {
     assert.ok(!commandTool.function.parameters.properties.command.enum.includes('install-python-package'));
     assert.ok(commandTool.function.parameters.properties.command.enum.includes('run-python'));
     assert.strictEqual(commandTool.function.parameters.properties.package, undefined);
-    assert.strictEqual(workspaceService.allowedPythonPackages.length, 5);
+    assert.strictEqual(workspaceService.allowedPythonPackages, undefined);
   });
 
   await checkAsync('web search falls back to the next provider after HTTP 429', async () => {

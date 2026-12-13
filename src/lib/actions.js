@@ -179,10 +179,10 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         return { ok: true, message: `Channel ban gaya: ${channel}`, ref: channel.id };
       }
       case 'channel_delete': {
-        const query = cleanName(p.name, 90).replace(/^#/, '').toLowerCase().replace(/\s+/g, '-');
-        const channel = guild.channels.cache.find((entry) => entry.name?.toLowerCase() === query);
+        const query = cleanName(p.name || p.channel, 90).replace(/^#/, '').toLowerCase().replace(/\s+/g, '-');
+        const channel = await resolveActionChannel(guild, ctx, p.channel || query);
         if (!channel) return { ok: false, message: `\`${query}\` naam ka channel nahi mila.` };
-        if (ctx.explicitConfirmation !== true) return { ok: false, message: 'Explicit confirmation required: repeat this deletion request with the word confirm.' };
+        if (ctx.explicitConfirmation !== true) return { ok: false, message: 'Explicit confirmation is required: repeat this deletion request with the word confirm.' };
         await channel.delete(`AI action by ${ctx.author.tag}`);
         db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:channel_delete', reason: query });
         return { ok: true, message: `Channel delete ho gaya: #${query}` };
@@ -210,7 +210,7 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
       case 'role_add':
       case 'role_remove': {
         if (action === 'role_remove' && ctx.explicitConfirmation !== true) {
-          return { ok: false, message: 'Explicit confirmation required: repeat this role-removal request with the word confirm.' };
+          return { ok: false, message: 'Explicit confirmation is required: repeat this role-removal request with the word confirm.' };
         }
         const member = await resolveActionMember(guild, ctx, p.user, 0);
         const role = await resolveActionRole(guild, ctx, p.role, 1);

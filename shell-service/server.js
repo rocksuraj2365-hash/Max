@@ -18,13 +18,7 @@ const MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
 const ZIP_SCRIPT = `import os,sys,zipfile\nroot=os.path.realpath(sys.argv[1])\ndest=os.path.realpath(sys.argv[2])\nwith zipfile.ZipFile(dest, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:\n for rel in sys.argv[3:]:\n  full=os.path.realpath(os.path.join(root, rel))\n  if not full.startswith(root + os.sep) or os.path.islink(full) or not os.path.isfile(full):\n   raise ValueError('invalid archive entry')\n  archive.write(full, rel)\n`;
 const RATE_WINDOW = 60000;
 const RATE_LIMIT = 60;
-const PYTHON_PACKAGES = Object.freeze({
-  requests: 'requests==2.32.3',
-  colorama: 'colorama==0.4.6',
-  httpx: 'httpx==0.27.2',
-  beautifulsoup4: 'beautifulsoup4==4.12.3',
-  'python-dateutil': 'python-dateutil==2.9.0.post0',
-});
+
 const rates = new Map();
 
 function send(res, status, data) {
@@ -52,10 +46,8 @@ function authorized(req) {
 function rateAllowed(key) {
   const now = Date.now();
   if (rates.size > 1000) {
-    for (const [storedKey, stored] of rates) {
-      if (now - stored.start > RATE_WINDOW * 2) rates.delete(storedKey);
-      if (rates.size <= 1000) break;
-    }
+    for (const [storedKey, stored] of rates) if (now - stored.start > RATE_WINDOW * 2) rates.delete(storedKey);
+    while (rates.size > 1000) rates.delete(rates.keys().next().value);
   }
   const entry = rates.get(key) || { start: now, count: 0 };
   if (now - entry.start >= RATE_WINDOW) { entry.start = now; entry.count = 0; }
@@ -295,7 +287,7 @@ async function command(userId, input) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') {
-    return send(res, 200, { ok: true, service: 'MAX Workspace API', version: '0.1.0', features: ['per-user-files', 'safe-commands', 'restricted-python-execution', 'zip-export', 'file-download', 'python-node-syntax-check', 'git-status'], persistence: 'ephemeral-render-free', arbitraryExecution: false, pythonPackageInstall: Object.keys(PYTHON_PACKAGES) });
+    return send(res, 200, { ok: true, service: 'MAX Workspace API', version: '0.1.0', features: ['per-user-files', 'safe-commands', 'restricted-python-execution', 'zip-export', 'file-download', 'python-node-syntax-check', 'git-status'], persistence: 'ephemeral-render-free', arbitraryExecution: false, pythonPackageInstall: [] });
   }
   if (!TOKEN) return send(res, 503, { ok: false, error: 'service-not-configured' });
   if (!authorized(req)) return send(res, 401, { ok: false, error: 'unauthorized' });
@@ -315,7 +307,23 @@ async function handle(req, res) {
       const root = await userRoot(userId);
       const content = String(input.content === undefined ? '' : input.content);
       if (Buffer.byteLength(content) > MAX_FILE) return send(res, 413, { ok: false, error: 'file-too-large' });
-      const target = await resolveSafe(root, String(input.path || ''), true);
+      const relative = String(input.path || '');
+      const parts = safeRelative(relative);
+      const before = await workspaceStats(root);
+      let parent = root;
+      let missingDirectories = 0;
+      for (const part of parts.slice(0, -1)) {
+        parent = path.join(parent, part);
+        try {
+          const stat = await fs.lstat(parent);
+          if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('invalid-parent-directory');
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          missingDirectories += 1;
+        }
+      }
+      if (before.directories + missingDirectories > MAX_DIRECTORIES) return send(res, 413, { ok: false, error: 'directory-count-limit' });
+      const target = await resolveSafe(root, relative, true);
       try { if ((await fs.lstat(target)).isSymbolicLink()) throw new Error('symlink-blocked'); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
       const stats = await workspaceStats(root);
@@ -397,4 +405,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { console.error(error); process.exit(1); });
-module.exports = { handle, command, runPython, createWorkspaceZip, safeRelative, validUserId, allowedPythonPackages: Object.keys(PYTHON_PACKAGES) };
+module.exports = { handle, command, runPython, createWorkspaceZip, safeRelative, validUserId };

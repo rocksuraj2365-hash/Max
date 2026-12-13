@@ -39,7 +39,7 @@ function remember(messageId, { userId, history = [], model = '', guildId = null,
     userId: String(userId || ''),
     guildId: guildId ? String(guildId) : null,
     channelId: channelId ? String(channelId) : null,
-    history: history.slice(-8),
+    history: history.slice(-12),
     model,
     at: Date.now(),
   };

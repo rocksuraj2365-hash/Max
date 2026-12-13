@@ -332,7 +332,7 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
   { type: 'function', function: { name: 'toolbox_run', description: `Run one of MAX's ${toolbox.count} exact utility tools (pure functions, no network or shell). Use it instead of guessing for math, unit/base/date/timezone conversion, text transforms, encodings, hashes, Discord IDs/permissions/timestamps, passwords and dice. Pass the tool name and the raw input text. Categories: ${toolbox.CATEGORIES.map((category) => `${category.name}(${category.count})`).join(', ')}. If unsure about a tool's input format, call toolbox_list first.`, parameters: { type: 'object', properties: { name: { type: 'string', enum: toolbox.names() }, input: { type: 'string', maxLength: toolbox.MAX_INPUT } }, required: ['name'], additionalProperties: false } } },
-  { type: 'function', function: { name: 'toolbox_list', description: 'List toolbox tools. Without a category: every tool name grouped by category. With a category: each tool with its usage format.', parameters: { type: 'object', properties: { category: { type: 'string', enum: toolbox.CATEGORIES.map((category) => category.name) } }, additionalProperties: false } } },
+  { type: 'function', function: { name: 'toolbox_list', description: 'List toolbox tools. Without a category: every tool name grouped by category. With a category: each tool with its usage format.', parameters: { type: 'object', properties: { category: { type: 'string', maxLength: 24, description: 'Optional exact category: text, encode, math, convert, date, dev, discord, fun. Omit it to list all categories.' } }, additionalProperties: false } } },
 ];
 
 function externalToolsAllowed(ctx) {
@@ -449,8 +449,14 @@ async function runAiTool(name, args, ctx) {
       return result.ok ? { ok: true, tool: result.tool, output: result.output } : { ok: false, error: result.error, usage: result.usage };
     }
     case 'toolbox_list': {
-      const category = String(input.category || '');
-      return { ok: true, tools: category ? toolbox.list(category).map((tool) => ({ name: tool.name, usage: tool.usage })) : toolbox.describe('toolbox') };
+      const requested = String(input.category || '').trim().toLowerCase();
+      const category = toolbox.isCategory(requested) ? requested : '';
+      if (requested && !category) {
+        return { ok: true, categories: toolbox.CATEGORIES, note: 'Unknown category was ignored; use one of the exact category names or omit category.', tools: toolbox.describe('toolbox') };
+      }
+      return category
+        ? { ok: true, category, tools: toolbox.list(category).map((tool) => ({ name: tool.name, usage: tool.usage, description: tool.description })) }
+        : { ok: true, categories: toolbox.CATEGORIES, tools: toolbox.describe('toolbox') };
     }
     case 'sandbox_command': {
       const command = String(input.command || '').trim().slice(0, 300);

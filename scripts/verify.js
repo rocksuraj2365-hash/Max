@@ -607,10 +607,10 @@ async function main() {
     assert.strictEqual(owners.isOwner(null), false);
   });
 
-  check('OWNER_IDS adds owners without dropping the default', () => {
-    assert.strictEqual(owners.isOwner('222222222222222222', { OWNER_IDS: '222222222222222222' }), true);
+  check('owner identity ignores additional environment IDs', () => {
+    assert.strictEqual(owners.isOwner('222222222222222222', { OWNER_IDS: '222222222222222222' }), false);
     assert.strictEqual(owners.isOwner('1329092621083086874', { OWNER_IDS: '222222222222222222' }), true);
-    assert.deepStrictEqual(owners.parseIds('1, 222222222222222222 abc'), ['222222222222222222']);
+    assert.deepStrictEqual(owners.parseIds('1, 222222222222222222 abc'), []);
   });
 
   const runnerLib = require('../src/lib/runner');

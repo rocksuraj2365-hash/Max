@@ -994,10 +994,16 @@ async function main() {
     assert.strictEqual(tools.isPrivateAddress('192.168.1.1'), true);
     assert.strictEqual(tools.isPrivateAddress('169.254.169.254'), true);
     assert.strictEqual(tools.isPrivateAddress('::1'), true);
+    assert.strictEqual(tools.isPrivateAddress('fc00::1'), true);
+    assert.strictEqual(tools.isPrivateAddress('fe80::1'), true);
+    assert.strictEqual(tools.isPrivateAddress('::ffff:127.0.0.1'), true);
+    assert.strictEqual(tools.isPrivateAddress('2001:db8::1'), true);
+    assert.strictEqual(tools.isPrivateAddress('2606:4700:4700::1111'), false);
     assert.strictEqual(tools.isPrivateAddress('8.8.8.8'), false);
 
     assert.strictEqual((await tools.httpGet('http://example.com')).reason, 'https-only');
     assert.strictEqual((await tools.httpGet('https://127.0.0.1/admin')).reason, 'private-address');
+    assert.strictEqual((await tools.httpGet('https://[::1]/admin')).reason, 'private-address');
     assert.strictEqual((await tools.httpGet('https://169.254.169.254/latest/meta-data')).reason, 'private-address');
     assert.strictEqual((await tools.httpGet('not a url')).reason, 'invalid-url');
     assert.strictEqual((await tools.dnsLookup('localhost')).reason, 'blocked-host');

@@ -352,7 +352,9 @@ async function runAiTool(name, args, ctx) {
     case 'list_roles':
       return ctx.guild ? { ok: true, data: ops.roles(ctx.guild, Math.max(1, Math.min(25, Number(input.limit) || 20))) } : { ok: false, error: 'This request is not inside a server.' };
     case 'get_recent_mod_cases':
-      return ctx.guild ? { ok: true, data: ops.cases(ctx.guild, Math.max(1, Math.min(20, Number(input.limit) || 5))) } : { ok: false, error: 'This request is not inside a server.' };
+      if (!ctx.guild) return { ok: false, error: 'This request is not inside a server.' };
+      if (!externalToolsAllowed(ctx)) return { ok: false, error: 'Moderation case history is limited to server managers or the bot owner.' };
+      return { ok: true, data: ops.cases(ctx.guild, Math.max(1, Math.min(20, Number(input.limit) || 5))) };
     case 'read_recent_channel_messages': {
       if (!ctx.guild) return { ok: false, error: 'Recent message reading is available only in the current server channel, not in DMs.' };
       if (!ctx.channel?.messages?.fetch) return { ok: false, error: 'The current channel cannot provide message history.' };

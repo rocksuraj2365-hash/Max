@@ -95,6 +95,41 @@ function cleanName(value, max = 60) {
   return String(value || '').replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().slice(0, max);
 }
 
+
+function snowflake(value, kind = 'user') {
+  if (value && typeof value === 'object' && value.id) return String(value.id);
+  const raw = String(value || '').trim();
+  const mention = kind === 'role' ? /^<@&(\\d{17,20})>$/.exec(raw) : /^<@!?(\\d{17,20})>$/.exec(raw);
+  if (mention) return mention[1];
+  return /^\\d{17,20}$/.test(raw) ? raw : null;
+}
+
+async function resolveActionMember(guild, ctx, value, index = 0) {
+  const raw = value ?? ctx.arg?.(index);
+  if (!raw) return null;
+  const id = snowflake(raw, 'user');
+  if (id) return guild.members.fetch(id).catch(() => null);
+  const query = String(raw).trim().replace(/^@/, '').toLowerCase();
+  if (!query) return null;
+  const found = await guild.members.fetch({ query, limit: 10 }).catch(() => null);
+  if (!found?.size) return null;
+  const matches = [...found.values()].filter((member) =>
+    String(member.user?.username || '').toLowerCase() === query ||
+    String(member.displayName || '').toLowerCase() === query
+  );
+  return matches.length === 1 ? matches[0] : null;
+}
+
+async function resolveActionRole(guild, ctx, value, index = 0) {
+  const raw = value ?? ctx.arg?.(index);
+  if (!raw) return null;
+  const id = snowflake(raw, 'role');
+  if (id) return guild.roles.fetch(id).catch(() => null);
+  const query = String(raw).trim().replace(/^@/, '').toLowerCase();
+  if (!query) return null;
+  return guild.roles.cache.find((role) => role.name.toLowerCase() === query) || null;
+}
+
 /** Execute one action. Returns { ok, message } — never throws to the caller. */
 async function run(action, params, ctx, { isOwner = false } = {}) {
   const gate = allowed(action, ctx.memberPermissions || ctx.member, { isOwner });
@@ -138,8 +173,7 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         return { ok: true, message: `Role ban gaya: ${role}`, ref: role.id };
       }
       case 'role_rename': {
-        const role = await ctx.roleArg(0);
-        const target = role || guild.roles.cache.find((entry) => entry.name.toLowerCase() === String(p.role || '').toLowerCase());
+        const target = await resolveActionRole(guild, ctx, p.role, 0);
         const name = cleanName(p.name || p.newName, 90);
         if (!target || !name) return { ok: false, message: 'Role aur naya naam batao.' };
         if (target.position >= (me?.roles?.highest?.position ?? 0)) return { ok: false, message: 'Wo role mere top role se upar hai.' };
@@ -152,8 +186,8 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         if (action === 'role_remove' && p.confirm !== true) {
           return { ok: false, message: 'Confirmation required: repeat the request with confirm before removing a role.' };
         }
-        const member = await ctx.memberFor(0);
-        const role = (await ctx.roleArg(1)) || guild.roles.cache.find((entry) => entry.name.toLowerCase() === String(p.role || '').toLowerCase());
+        const member = await resolveActionMember(guild, ctx, p.user, 0);
+        const role = await resolveActionRole(guild, ctx, p.role, 1);
         if (!member || !role) return { ok: false, message: 'Member aur role dono batao.' };
         if (role.position >= (me?.roles?.highest?.position ?? 0)) return { ok: false, message: 'Wo role mere top role se upar hai.' };
         if (action === 'role_add') await member.roles.add(role, `AI action by ${ctx.author.tag}`);
@@ -177,7 +211,7 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         return { ok: true, message: `Message bhej diya: ${channel}` };
       }
       case 'nickname': {
-        const member = await ctx.memberFor(0);
+        const member = await resolveActionMember(guild, ctx, p.user, 0);
         const name = cleanName(p.name, 32);
         if (!member || !name) return { ok: false, message: 'Member aur nickname batao.' };
         await member.setNickname(name, `AI action by ${ctx.author.tag}`);
@@ -191,4 +225,4 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
   }
 }
 
-module.exports = { ACTIONS, FLAG, allowed, run, cleanName };
+module.exports = { ACTIONS, FLAG, allowed, run, cleanName, snowflake, resolveActionMember, resolveActionRole };

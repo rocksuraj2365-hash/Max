@@ -49,7 +49,7 @@ function fmt(value, digits = 6) {
   return String(Number(value.toFixed(digits)));
 }
 
-const money = (value) => (Math.round(value * 100) / 100).toFixed(2);
+const money = (value) => Number.isFinite(value) ? (Math.round(value * 100) / 100).toFixed(2) : 'out of range';
 const pad = (value, size = 2) => String(value).padStart(size, '0');
 const need = (text, usage) => { if (!String(text).trim()) bad(`Input chahiye. Use: ${usage}`); return String(text); };
 
@@ -507,6 +507,8 @@ define('date', 'timezone_convert', 'timezone_convert <YYYY-MM-DD HH:MM> <from_tz
   const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\s+(\S+)\s+(?:to\s+)?(\S+)$/i.exec(need(t, 'timezone_convert 2026-12-13 18:00 Asia/Kolkata UTC').trim());
   if (!match) bad('Use: timezone_convert 2026-12-13 18:00 Asia/Kolkata UTC');
   const [y, mo, d, h, mi] = match.slice(1, 6).map(Number);
+  const checkDate = new Date(Date.UTC(y, mo - 1, d, h, mi));
+  if (checkDate.getUTCFullYear() !== y || checkDate.getUTCMonth() !== mo - 1 || checkDate.getUTCDate() !== d || checkDate.getUTCHours() !== h || checkDate.getUTCMinutes() !== mi) bad('Valid calendar date and 24-hour time chahiye.');
   const from = zone(match[6]);
   const to = zone(match[7]);
   const guess = Date.UTC(y, mo - 1, d, h, mi, 0);
@@ -558,16 +560,22 @@ function describeColor([r, g, b]) {
   return `HEX: ${hex}\nRGB: rgb(${r}, ${g}, ${b})\nHSL: hsl(${h}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)\nInteger (Discord embed color): ${(r << 16) + (g << 8) + b}`;
 }
 
-function parseCsvLine(line) {
-  const out = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quoted) { if (ch === '"' && line[i + 1] === '"') { cell += '"'; i += 1; } else if (ch === '"') quoted = false; else cell += ch; } else if (ch === '"') quoted = true; else if (ch === ',') { out.push(cell); cell = ''; } else cell += ch;
+function parseCsv(text) {
+  const rows = []; let row = []; let cell = ''; let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 1; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell.length === 0) quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i += 1; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
   }
-  out.push(cell);
-  return out;
+  if (quoted) bad('CSV me closing quote missing hai.');
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  return rows;
 }
 
 define('dev', 'password_generator', 'password_generator [length 8-64] [nosymbols]', 'Cryptographically random password', (t) => {
@@ -585,10 +593,10 @@ define('dev', 'password_generator', 'password_generator [length 8-64] [nosymbols
 define('dev', 'color_convert', 'color_convert <#hex | rgb(r,g,b) | hsl(h,s%,l%)>', 'Convert colors between HEX/RGB/HSL', (t) => describeColor(parseColor(need(t, 'color_convert #ff8800'))));
 define('dev', 'random_color', 'random_color', 'A random color in all formats', () => describeColor([crypto.randomInt(256), crypto.randomInt(256), crypto.randomInt(256)]));
 define('dev', 'csv_to_json', 'csv_to_json <csv with header line>', 'CSV text to a JSON array', (t) => {
-  const lines = need(t, 'csv_to_json name,age\\nAnn,30').split('\n').map((line) => line.trim()).filter(Boolean);
-  if (lines.length < 2) bad('Kam se kam header + 1 row chahiye.');
-  const header = parseCsvLine(lines[0]);
-  return JSON.stringify(lines.slice(1, 101).map((line) => Object.fromEntries(parseCsvLine(line).map((cell, i) => [header[i] || `col${i + 1}`, cell]))));
+  const rows = parseCsv(need(t, 'csv_to_json name,age\\nAnn,30'));
+  if (rows.length < 2) bad('Kam se kam header + 1 row chahiye.');
+  const header = rows[0].map((value, i) => value.trim() || `col${i + 1}`);
+  return JSON.stringify(rows.slice(1, 101).map((row) => Object.fromEntries(header.map((key, i) => [key, row[i] ?? '']))));
 });
 define('dev', 'lorem_ipsum', 'lorem_ipsum [sentences 1-10]', 'Placeholder text', (t) => {
   const count = String(t).trim() ? int(t, 'sentences') : 3;
@@ -613,12 +621,27 @@ define('dev', 'port_lookup', 'port_lookup <port | service>', 'What runs on a com
 define('dev', 'semver_compare', 'semver_compare <v1> <v2>', 'Which version is newer?', (t) => {
   const parts = tokens(need(t, 'semver_compare 1.2.3 1.10.0'));
   if (parts.length !== 2) bad('Use: semver_compare 1.2.3 1.10.0');
-  const parse = (v) => { const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?$/.exec(v); return m ? { nums: m.slice(1, 4).map(Number), pre: m[4] || '' } : bad(`"${v}" valid semver nahi (x.y.z).`); };
+  const parse = (v) => {
+    const m = /^v?(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$/.exec(v);
+    if (!m) return bad('Invalid SemVer. Use x.y.z with optional prerelease/build metadata.');
+    const pre = m[4] ? m[4].split('.') : [];
+    if (pre.some((part) => !part || /^0\\d+$/.test(part))) return bad('Invalid SemVer prerelease identifier.');
+    return { nums: m.slice(1, 4).map(BigInt), pre };
+  };
   const a = parse(parts[0]);
   const b = parse(parts[1]);
   let order = 0;
-  for (let i = 0; i < 3 && !order; i += 1) order = Math.sign(a.nums[i] - b.nums[i]);
-  if (!order && a.pre !== b.pre) order = !a.pre ? 1 : !b.pre ? -1 : a.pre.localeCompare(b.pre, 'en', { numeric: true });
+  for (let i = 0; i < 3 && !order; i += 1) order = a.nums[i] < b.nums[i] ? -1 : a.nums[i] > b.nums[i] ? 1 : 0;
+  if (!order && !a.pre.length && b.pre.length) order = 1;
+  else if (!order && a.pre.length && !b.pre.length) order = -1;
+  for (let i = 0; !order && i < Math.min(a.pre.length, b.pre.length); i += 1) {
+    const left = a.pre[i], right = b.pre[i];
+    const leftNumeric = /^\\d+$/.test(left), rightNumeric = /^\\d+$/.test(right);
+    if (leftNumeric && rightNumeric) { const x = BigInt(left), y = BigInt(right); order = x < y ? -1 : x > y ? 1 : 0; }
+    else if (leftNumeric !== rightNumeric) order = leftNumeric ? -1 : 1;
+    else order = left < right ? -1 : left > right ? 1 : 0;
+  }
+  if (!order && a.pre.length !== b.pre.length) order = a.pre.length < b.pre.length ? -1 : 1;
   return order === 0 ? `${parts[0]} = ${parts[1]} (same)` : order > 0 ? `${parts[0]} is NEWER than ${parts[1]}` : `${parts[1]} is NEWER than ${parts[0]}`;
 });
 define('dev', 'char_codes', 'char_codes <text up to 30 chars>', 'Unicode code point of each character', (t) => {

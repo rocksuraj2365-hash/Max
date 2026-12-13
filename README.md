@@ -92,7 +92,7 @@ MAX can connect to the separate Docker service in `shell-service/` through `MAX_
 - The API uses bearer-token authentication, fixed command allowlists, path traversal/symlink checks, file/workspace quotas and request rate limits.
 - Set `MAX_SHELL_URL` and `MAX_SHELL_TOKEN` on the FadeHost bot service. Set the matching `SHELL_API_TOKEN` on the separate Render service.
 
-**Important limits:** this is a restricted workspace API, not an unrestricted terminal. It does not run arbitrary Python/Node scripts or arbitrary Bash commands, and does not permit runtime `apt`, `pip install`, `npm install` or sudo. Those features need a stronger isolated execution worker per user. Render Free has an ephemeral filesystem, sleeps when idle and does not provide persistent disks, so workspace files may disappear after restarts/redeploys/sleep. No 24/7 or persistent storage guarantee is made.
+**Important limits:** this is a restricted workspace API, not an unrestricted terminal. It does not run arbitrary Python/Node scripts or arbitrary Bash commands, and does not permit runtime `apt`, `pip install`, `npm install` or sudo. Those features need a stronger isolated execution worker per user. Render Free has an ephemeral filesystem and sleeps after inactivity. The first request may take up to about a minute to wake the service, and workspace files may disappear after restarts/redeploys/sleep. No 24/7 or persistent storage guarantee is made.
 
 Never put the bot token or Groq key in the workspace service. The bot communicates with it using a separate high-entropy bearer token.
 

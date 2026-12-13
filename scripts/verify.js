@@ -1053,10 +1053,10 @@ async function main() {
   });
 
   check('safe tools: SSRF guard, https-only, no shell', async () => {
-    const tools = require('../src/lib/tools');
-    assert.strictEqual(tools.isPrivateAddress('2001:2::1'), true);
-    assert.strictEqual(tools.isPrivateAddress('2001:db8::1'), true);
-    assert.strictEqual(tools.isPrivateAddress('2001:4860:4860::8888'), false);
+    const safeTools = require('../src/lib/tools');
+    assert.strictEqual(safeTools.isPrivateAddress('2001:2::1'), true);
+    assert.strictEqual(safeTools.isPrivateAddress('2001:db8::1'), true);
+    assert.strictEqual(safeTools.isPrivateAddress('2001:4860:4860::8888'), false);
     const tools = require('../src/lib/tools');
     const ops = require('../src/lib/ops');
     assert.strictEqual(tools.isPrivateAddress('127.0.0.1'), true);

@@ -9,7 +9,7 @@ const { execFile } = require('node:child_process');
 const PORT = Number(process.env.PORT) || 10000;
 const TOKEN = process.env.SHELL_API_TOKEN || '';
 const ROOT = path.resolve(process.env.WORKSPACE_ROOT || '/workspace/users');
-const MAX_BODY = 320 * 1024;
+const MAX_BODY = 2 * 1024 * 1024;
 const MAX_FILE = 256 * 1024;
 const MAX_WORKSPACE = 5 * 1024 * 1024;
 const MAX_FILES = 100;
@@ -58,12 +58,15 @@ function rateAllowed(key) {
 }
 
 async function bodyJson(req) {
-  let data = '';
+  const chunks = [];
+  let bytes = 0;
   for await (const chunk of req) {
-    data += chunk;
-    if (Buffer.byteLength(data) > MAX_BODY) throw new Error('request-too-large');
+    const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    bytes += value.length;
+    if (bytes > MAX_BODY) throw new Error('request-too-large');
+    chunks.push(value);
   }
-  return data ? JSON.parse(data) : {};
+  return bytes ? JSON.parse(Buffer.concat(chunks, bytes).toString('utf8')) : {};
 }
 
 function validUserId(value) { return /^\d{17,20}$/.test(String(value || '')); }

@@ -142,10 +142,10 @@ const TOOLS = [
   {
     key: 'workspace',
     title: 'Per-user cloud workspace',
-    count: 5,
-    list: 'workspace list/read/write/mkdir plus safe command and syntax checks',
+    count: 6,
+    list: 'workspace list/read/write/mkdir, allowlisted Python package installation, safe command and syntax checks',
     who: 'sab; har Discord user ka alag workspace',
-    use: ['`!ai workspace files dikhao`', '`!ai workspace me src/app.js banao`', '`!ai node version check karo`'],
+    use: ['`!ai workspace files dikhao`', '`!ai workspace me src/app.js banao`', '`!ai install python package requests`', '`!ai node version check karo`'],
   },
   {
     key: 'terminal',
@@ -173,7 +173,7 @@ const CAPABILITIES = [
   'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`, `!ai channel chat on/off/status`.',
   'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, evidence-based website/API/DNS/GitHub verification, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
   'Verification tool: use verify_result for public website/API/DNS/GitHub checks. Report PASS, FAIL or UNVERIFIED with evidence. A passing availability check is not a security audit.',
-  'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir and workspace_command for the allowlisted version, git and syntax-check commands. Never request or claim access outside that workspace. Arbitrary shell commands and script execution are not available on this shared free host.',
+  'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir and workspace_command for allowlisted version, git, syntax-check and Python package-install commands. Python package install is restricted to requests, rich, httpx, beautifulsoup4 and python-dateutil, installed as binary wheels into that user workspace. Tell the user which package was installed and where. Never request or claim access outside that workspace. Arbitrary shell commands and script execution are not available on this shared free host.',
   'Discord tool actions are limited to channel_create, role_create, slowmode and say. The caller and MAX bot permissions are checked on every action; never claim success after a failed tool result.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
   'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
@@ -290,7 +290,7 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'lookup_dns', description: 'Resolve public DNS A/AAAA records for a hostname. Does not scan ports. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { host: { type: 'string', minLength: 3, maxLength: 253 } }, required: ['host'], additionalProperties: false } } },
   { type: 'function', function: { name: 'github_repo', description: 'Read public GitHub repository metadata such as stars, language and default branch. Read-only. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { repository: { type: 'string', minLength: 3, maxLength: 200 } }, required: ['repository'], additionalProperties: false } } },
   { type: 'function', function: { name: 'verify_result', description: 'Verify a public website, JSON API, DNS hostname or public GitHub repository. Returns PASS, FAIL or UNVERIFIED with actual evidence. Read-only; never claims a security audit.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ['website', 'api', 'dns', 'github'] }, target: { type: 'string', minLength: 3, maxLength: 500 }, expected_text: { type: 'string', maxLength: 200 }, expected_status: { type: 'integer', minimum: 100, maximum: 599 } }, required: ['type', 'target'], additionalProperties: false } } },
-  { type: 'function', function: { name: 'workspace_command', description: 'Run a fixed allowlisted command in the requesting Discord user\'s own cloud workspace. Commands: help, pwd, ls, python-version, node-version, npm-version, pip-version, git-version, curl-version, bash-version, git-init, git-status, syntax-check. No arbitrary shell or script execution.', parameters: { type: 'object', properties: { command: { type: 'string', enum: ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check'] }, path: { type: 'string', maxLength: 300 }, language: { type: 'string', enum: ['python', 'javascript'] }, file: { type: 'string', maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'workspace_command', description: 'Run a fixed allowlisted command in the requesting Discord user\'s own cloud workspace. Commands: help, pwd, ls, python-version, node-version, npm-version, pip-version, git-version, curl-version, bash-version, git-init, git-status, syntax-check, install-python-package (package must be one of requests, rich, httpx, beautifulsoup4, python-dateutil). No arbitrary shell or script execution.', parameters: { type: 'object', properties: { command: { type: 'string', enum: ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check'] }, path: { type: 'string', maxLength: 300 }, language: { type: 'string', enum: ['python', 'javascript'] }, file: { type: 'string', maxLength: 300 }, package: { type: 'string', enum: ['requests', 'rich', 'httpx', 'beautifulsoup4', 'python-dateutil'] } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_list', description: 'List files and folders in the requesting Discord user\'s private workspace.', parameters: { type: 'object', properties: { path: { type: 'string', maxLength: 300 } }, additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_read', description: 'Read a text file from the requesting Discord user\'s private workspace only.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['path'], additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_write', description: 'Create or update a text file in the requesting Discord user\'s private workspace only. Never writes outside it.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 }, content: { type: 'string', maxLength: 20000 } }, required: ['path', 'content'], additionalProperties: false } } },
@@ -685,6 +685,7 @@ module.exports = {
 
     // External read-only tools (safe curl / dns / github). Owner or managers only.
     const ext = ops.detectTool(prompt);
+    let externalResult = null;
     if (['http_get', 'dns', 'github'].includes(ext)) {
       const operator = ctx.isOwner || owners.isOwner(ctx.author.id) || ctx.member?.permissions?.has?.('ManageGuild');
       if (!operator) {
@@ -700,6 +701,7 @@ module.exports = {
         : ext === 'dns'
           ? await tools.dnsLookup(arg)
           : await tools.githubRepo(arg);
+      externalResult = out;
 
       if (!out.ok) {
         const reasons = {
@@ -740,7 +742,22 @@ module.exports = {
     }
 
     const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}`, tools: AI_FUNCTION_TOOLS, executeTool: (name, args) => runAiTool(name, args, ctx), maxToolCalls: 4 });
-    if (!result.ok) return ctx.reply(err('AI could not answer', aiLib.explain(result)));
+    if (!result.ok) {
+      // Fetch is useful even when Groq is rate-limited: return the real page text
+      // rather than discarding a successful HTTP response behind an AI error.
+      if (ext === 'http_get' && externalResult?.ok) {
+        const pageText = String(externalResult.text || '').replace(/<script[\\s\\S]*?<\\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+        return ctx.reply(card({
+          tone: 'info',
+          emojiKey: 'max_ai',
+          title: 'MAX • Fetched page (summary fallback)',
+          body: cut(pageText || 'The page responded, but returned no readable text.', 2800),
+          fields: [{ name: 'HTTP', value: String(externalResult.status) }, { name: 'URL', value: externalResult.url }],
+          footer: `Groq unavailable: ${aiLib.explain(result)}`,
+        }));
+      }
+      return ctx.reply(err('AI could not answer', aiLib.explain(result)));
+    }
 
     const turns = [...prior, { role: 'user', content: prompt }, { role: 'assistant', content: result.text }].slice(-12);
     history.set(key, turns);

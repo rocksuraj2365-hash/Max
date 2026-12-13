@@ -236,7 +236,7 @@ function explain(result) {
       if (String(result.reason).startsWith('http-401') || String(result.reason).startsWith('http-403')) {
         return 'The search provider rejected the key (401/403).';
       }
-      if (String(result.reason).startsWith('http-429')) return `Search providers unavailable or rate-limited after fallback${result.detail ? ` (${result.detail})` : ''}. Add another provider key or retry later.`;
+      if (String(result.reason).startsWith('http-429')) return `Search quota exhausted or providers rate-limited; fallback providers were also unavailable${result.detail ? ` (${result.detail})` : ''}. Add another provider key or retry later.`;
       return `Search failed (${result.reason}).`;
   }
 }

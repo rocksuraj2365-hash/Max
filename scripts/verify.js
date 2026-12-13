@@ -103,6 +103,20 @@ async function main() {
     assert.strictEqual(repoWriter.safePath('.github/workflows/ci.yml', { write: true }), null);
     assert.strictEqual(repoWriter.safePath('../.env', { write: true }), null);
   });
+  check('AI prompt parser keeps every prefix argument and slash prompt', () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const prefixContext = {
+      args: ['owner', 'verify'],
+      rest: (from = 0) => ['owner', 'verify'].slice(from).join(' '),
+      string: (index) => ['owner', 'verify'][index] || null,
+    };
+    assert.strictEqual(aiCommand.promptFromContext(prefixContext), 'owner verify');
+    const slashContext = {
+      rest: (from = 0) => ['owner verify'].slice(from).join(' '),
+      string: () => 'owner verify',
+    };
+    assert.strictEqual(aiCommand.promptFromContext(slashContext), 'owner verify');
+  });
   check('owner GitHub tools are registered for guarded execution', () => {
     const aiCommand = require('../src/commands/util/ai');
     const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);

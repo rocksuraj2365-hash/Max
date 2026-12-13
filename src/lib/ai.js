@@ -92,9 +92,17 @@ function toolExecutionFallback(results, model, offered, failure = null) {
     catch { detail = String(result); }
     return `[${label}] ${name}: ${detail.slice(0, 1800)}`;
   });
+  const failureLine = failure?.reason
+    ? `Provider error: ${failure.reason}${failure.detail ? ` — ${String(failure.detail).slice(0, 500)}` : ''}`
+    : '';
   return {
     ok: true,
-    text: [\n      'The tool operation(s) ran, but the AI provider could not complete its follow-up response.',\n      failure?.reason ? `Provider error: ${failure.reason}${failure.detail ? ` — ${String(failure.detail).slice(0, 500)}` : ''}` : '',\n      'Actual tool results:',\n      lines.join('\\n\\n'),\n    ].filter(Boolean).join('\\n\\n'),
+    text: [
+      'The tool operation(s) ran, but the AI provider could not complete its follow-up response.',
+      failureLine,
+      'Actual tool results:',
+      lines.join('\\n\\n'),
+    ].filter(Boolean).join('\\n\\n'),
     model,
     toolsUsed: results.length,
     toolsOffered: offered,

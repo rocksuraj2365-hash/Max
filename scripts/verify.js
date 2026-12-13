@@ -235,17 +235,17 @@ async function main() {
     assert.deepStrictEqual(aiCommand.quickIntent('workspace files dikhao'), { intent: 'chat' });
     assert.deepStrictEqual(aiCommand.quickIntent('node version check karo'), { intent: 'chat' });
   });
-  check('AI registers per-user workspace tools and restricted Python package install', () => {
+  check('AI registers per-user workspace tools without exposing third-party imports to the restricted runner', () => {
     const aiCommand = require('../src/commands/util/ai');
     const names = aiCommand.AI_FUNCTION_TOOLS.map((tool) => tool.function.name);
     for (const name of ['workspace_command', 'workspace_list', 'workspace_read', 'workspace_write', 'workspace_mkdir', 'workspace_run_python', 'workspace_zip', 'workspace_download']) {
       assert.ok(names.includes(name), name + ' missing');
     }
     const commandTool = aiCommand.AI_FUNCTION_TOOLS.find((tool) => tool.function.name === 'workspace_command');
-    assert.ok(commandTool.function.parameters.properties.command.enum.includes('install-python-package'));
+    assert.ok(!commandTool.function.parameters.properties.command.enum.includes('install-python-package'));
     assert.ok(commandTool.function.parameters.properties.command.enum.includes('run-python'));
-    assert.deepStrictEqual(commandTool.function.parameters.properties.package.enum, ['requests', 'colorama', 'httpx', 'beautifulsoup4', 'python-dateutil']);
-    assert.deepStrictEqual(workspaceService.allowedPythonPackages, commandTool.function.parameters.properties.package.enum);
+    assert.strictEqual(commandTool.function.parameters.properties.package, undefined);
+    assert.strictEqual(workspaceService.allowedPythonPackages.length, 5);
   });
 
   await checkAsync('web search falls back to the next provider after HTTP 429', async () => {
@@ -878,6 +878,7 @@ async function main() {
     assert.strictEqual(actions.snowflake('<@&333333333333333333>', 'role'), '333333333333333333');
     assert.strictEqual(actions.snowflake('222222222222222222'), '222222222222222222');
     assert.strictEqual(actions.snowflake('not-a-discord-id'), null);
+    assert.strictEqual(actions.checkChannelPermissions({ permissionsFor: () => ({ has: (flag) => flag === 'SendMessages' }) }, {}, {}, ['ViewChannel', 'SendMessages']).ok, false);
 
     const command = commands.get('ai');
     const plan = command.fallbackAction('create a channel #rules');

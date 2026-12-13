@@ -407,20 +407,8 @@ async function runAiTool(name, args, ctx) {
       return shellClient.command(ctx.author?.id, 'run-python', { file: input.file });
     case 'workspace_zip':
       return shellClient.zip(ctx.author?.id, input.paths || [], input.name || 'workspace.zip');
-    case 'workspace_download': {
-      const file = await shellClient.download(ctx.author?.id, input.path);
-      if (!file.ok) return file;
-      if (!ctx.channel?.send) return { ok: false, error: 'Cannot send a file in this channel.' };
-      try {
-        const sent = await ctx.channel.send({
-          content: '📎 ' + String(file.name || input.path).slice(0, 180),
-          files: [{ attachment: file.buffer, name: String(file.name || 'download.bin').slice(0, 100) }],
-        });
-        return { ok: true, path: file.path, delivered: true, messageId: sent?.id || null };
-      } catch (error) {
-        return { ok: false, error: 'Discord file upload failed: ' + String(error?.message || error).slice(0, 160) };
-      }
-    }
+    case 'workspace_download':
+      return deliverWorkspaceFile(ctx, input.path);
     case 'search_web': {
       const query = String(input.query || '').trim().slice(0, 300);
       if (!query) return { ok: false, error: 'A search query is required.' };
@@ -464,6 +452,21 @@ async function runAiTool(name, args, ctx) {
     }
     default:
       return { ok: false, error: 'Unknown tool. No action was executed.' };
+  }
+}
+
+async function deliverWorkspaceFile(ctx, relativePath) {
+  const file = await shellClient.download(ctx.author?.id, relativePath);
+  if (!file.ok) return file;
+  if (!ctx.channel?.send) return { ok: false, error: 'Cannot send a file in this channel.' };
+  try {
+    const sent = await ctx.channel.send({
+      content: '📎 ' + String(file.name || relativePath).slice(0, 180),
+      files: [{ attachment: file.buffer, name: String(file.name || 'download.bin').slice(0, 100) }],
+    });
+    return { ok: true, path: file.path, delivered: true, messageId: sent?.id || null };
+  } catch (error) {
+    return { ok: false, error: 'Discord file upload failed: ' + String(error?.message || error).slice(0, 160) };
   }
 }
 
@@ -586,8 +589,65 @@ module.exports = {
         emojiKey: 'max_ok',
         title: 'Python package installed',
         body: `Installed ${installed.installed || installed.package} in your private workspace at ${installed.path || '.python-packages'}.`,
-        footer: 'Binary-wheel allowlist • workspace quota applies • script execution remains disabled',
+        footer: 'Allowlisted packages • restricted Python runner • workspace quota applies',
       }));
+    }
+
+    // Simple workspace operations are routed directly so Groq rate limits cannot block them.
+    const workspaceListIntent = /(?:workspace|cloud files|my files).*(?:list|show|dikhao|batao)|^(?:list|show) workspace files$/i.test(prompt);
+    if (workspaceListIntent) {
+      await ctx.defer(false);
+      const listed = await shellClient.list(ctx.author.id, '.');
+      return ctx.reply(listed.ok
+        ? card({ tone: 'info', emojiKey: 'max_dev', title: 'Your workspace', body: (listed.entries || []).map((entry) => (entry.type === 'directory' ? '📁 ' : '📄 ') + entry.name).join('\\n').slice(0, 2800) || 'Workspace is empty.', footer: 'Private per-user workspace' })
+        : err('Workspace unavailable', listed.error || 'Could not list workspace files.'));
+    }
+
+    const runPythonIntent = prompt.match(/\\b(?:run|execute|chalao?|chala)\\s+(?:the\\s+)?(?:python\\s+script\\s+)?([a-zA-Z0-9_./-]+\\.py)\\b/i);
+    if (runPythonIntent) {
+      await ctx.defer(false);
+      const run = await shellClient.command(ctx.author.id, 'run-python', { file: runPythonIntent[1] });
+      return ctx.reply(card({
+        tone: run.ok ? 'ok' : 'error',
+        emojiKey: run.ok ? 'max_ok' : 'max_error',
+        title: run.ok ? 'Python script finished' : 'Python execution failed',
+        body: cut(run.output || run.error || 'No output.', 2600),
+        fields: [{ name: 'File', value: run.file || runPythonIntent[1] }, { name: 'Exit code', value: String(run.exitCode ?? 'not run') }],
+        footer: 'Restricted Python sandbox • no network/filesystem access',
+      }));
+    }
+
+    const zipIntent = /\\b(?:zip|archive)\\b/i.test(prompt) && /\\b(?:workspace|project|files|folder|code)\\b/i.test(prompt);
+    if (zipIntent) {
+      await ctx.defer(false);
+      const zipped = await shellClient.zip(ctx.author.id, [], 'workspace.zip');
+      if (!zipped.ok) return ctx.reply(err('ZIP creation failed', zipped.error || 'Could not create archive.'));
+      const delivered = await deliverWorkspaceFile(ctx, zipped.path);
+      return ctx.reply(delivered.ok
+        ? card({ tone: 'ok', emojiKey: 'max_ok', title: 'ZIP sent', body: `Created ${zipped.path} with ${zipped.files} file(s), then uploaded it here.`, footer: `${zipped.bytes} bytes • private workspace` })
+        : err('ZIP created but upload failed', delivered.error || 'Could not send the archive.'));
+    }
+
+    const downloadIntent = prompt.match(/\\b(?:send|share|download|bhejo|bhej)\\b[\\s\\S]{0,80}?([a-zA-Z0-9_./-]+\\.(?:py|js|json|txt|md|html|css|zip|pdf|csv|png|jpg|webp))\\b/i);
+    if (downloadIntent) {
+      await ctx.defer(false);
+      const delivered = await deliverWorkspaceFile(ctx, downloadIntent[1]);
+      return ctx.reply(delivered.ok
+        ? card({ tone: 'ok', emojiKey: 'max_ok', title: 'File sent', body: `Uploaded ${delivered.path} as a Discord attachment.`, footer: 'Private workspace download' })
+        : err('File upload failed', delivered.error || 'Could not send that file.'));
+    }
+
+    const explicitFile = prompt.match(/(?:create|make|banao|bana do)\\s+(?:a\\s+)?file\\s+([a-zA-Z0-9_./-]{1,180})\\s+(?:with\\s+content|content)\\s*[:：]\\s*([\\s\\S]+)/i);
+    if (explicitFile) {
+      await ctx.defer(false);
+      const written = await shellClient.write(ctx.author.id, explicitFile[1], explicitFile[2]);
+      if (!written.ok) return ctx.reply(err('File creation failed', written.error || 'Could not write the file.'));
+      const wantsDelivery = /\\b(send|share|download|bhejo|bhej)\\b/i.test(prompt);
+      if (wantsDelivery) {
+        const delivered = await deliverWorkspaceFile(ctx, explicitFile[1]);
+        if (!delivered.ok) return ctx.reply(err('File created but upload failed', delivered.error || 'Could not send the file.'));
+      }
+      return ctx.reply(card({ tone: 'ok', emojiKey: 'max_ok', title: 'File created', body: `Saved ${written.path} (${written.bytes} bytes).`, footer: wantsDelivery ? 'Uploaded as a Discord attachment' : 'Private per-user workspace' }));
     }
 
     // The model decides what the message means: chat, build a command, list, or delete.

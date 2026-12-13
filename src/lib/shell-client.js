@@ -1,6 +1,6 @@
 'use strict';
 
-const TIMEOUT_MS = 12000;
+const TIMEOUT_MS = 75000;
 const MAX_TEXT = 256 * 1024;
 
 function config(env = process.env) {

@@ -15,6 +15,13 @@ const MAX_WORKSPACE = 5 * 1024 * 1024;
 const MAX_FILES = 100;
 const RATE_WINDOW = 60000;
 const RATE_LIMIT = 60;
+const PYTHON_PACKAGES = Object.freeze({
+  requests: 'requests==2.32.3',
+  rich: 'rich==13.9.4',
+  httpx: 'httpx==0.27.2',
+  beautifulsoup4: 'beautifulsoup4==4.12.3',
+  'python-dateutil': 'python-dateutil==2.9.0.post0',
+});
 const rates = new Map();
 
 function send(res, status, data) {
@@ -122,11 +129,11 @@ async function listDirectory(root, relative) {
   }));
 }
 
-function runFixed(file, args, cwd) {
+function runFixed(file, args, cwd, timeout = 5000) {
   return new Promise((resolve) => {
     execFile(file, args, {
       cwd,
-      timeout: 5000,
+      timeout,
       maxBuffer: 16384,
       env: { PATH: process.env.PATH || '/usr/bin:/bin', HOME: cwd, LANG: 'C.UTF-8' },
       windowsHide: true,
@@ -145,7 +152,7 @@ async function command(userId, input) {
   const cmd = String(input.command || '').toLowerCase();
   const relative = String(input.path || '.');
   const cwd = relative === '.' ? root : await resolveSafe(root, relative);
-  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check'];
+  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'install-python-package'];
   if (!allowed.includes(cmd)) return { ok: false, error: 'command-not-allowed', allowed };
   if (cmd === 'help') return { ok: true, output: allowed.join(', '), note: 'Restricted workspace utility API; not an unrestricted shell.' };
   if (cmd === 'pwd') return { ok: true, output: relative === '.' ? '/workspace' : '/workspace/' + relative };
@@ -160,6 +167,34 @@ async function command(userId, input) {
     'bash-version': ['bash', ['--version']],
   };
   if (versions[cmd]) return runFixed(versions[cmd][0], versions[cmd][1], root);
+  if (cmd === 'install-python-package') {
+    const packageName = String(input.package || '').trim().toLowerCase();
+    const spec = PYTHON_PACKAGES[packageName];
+    if (!spec) {
+      return { ok: false, error: 'package-not-allowed', allowed: Object.keys(PYTHON_PACKAGES) };
+    }
+    const target = path.join(root, '.python-packages');
+    await fs.mkdir(target, { recursive: true, mode: 0o700 });
+    const result = await runFixed('python3', [
+      '-m', 'pip', 'install', '--no-input', '--no-cache-dir',
+      '--disable-pip-version-check', '--only-binary=:all:', '--no-compile',
+      '--target', target, spec,
+    ], root, 60000);
+    if (!result.ok) return { ...result, package: packageName };
+    const stats = await workspaceStats(root);
+    if (stats.bytes > MAX_WORKSPACE || stats.files > MAX_FILES) {
+      await fs.rm(target, { recursive: true, force: true });
+      return { ok: false, error: 'workspace-quota', note: 'Package removed because the workspace quota would be exceeded.' };
+    }
+    return {
+      ok: true,
+      package: packageName,
+      installed: spec,
+      path: '.python-packages',
+      output: result.output,
+      note: 'Wheel-only install into this user workspace. Python script execution is not enabled by this API.',
+    };
+  }
   if (cmd === 'git-init') return runFixed('git', ['init'], root);
   if (cmd === 'git-status') return runFixed('git', ['status', '--short', '--branch'], cwd);
   if (cmd === 'syntax-check') {
@@ -177,7 +212,7 @@ async function command(userId, input) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') {
-    return send(res, 200, { ok: true, service: 'MAX Workspace API', version: '0.1.0', features: ['per-user-files', 'safe-commands', 'python-node-syntax-check', 'git-status'], persistence: 'ephemeral-render-free', arbitraryExecution: false });
+    return send(res, 200, { ok: true, service: 'MAX Workspace API', version: '0.1.0', features: ['per-user-files', 'safe-commands', 'python-node-syntax-check', 'git-status'], persistence: 'ephemeral-render-free', arbitraryExecution: false, pythonPackageInstall: Object.keys(PYTHON_PACKAGES) });
   }
   if (!TOKEN) return send(res, 503, { ok: false, error: 'service-not-configured' });
   if (!authorized(req)) return send(res, 401, { ok: false, error: 'unauthorized' });

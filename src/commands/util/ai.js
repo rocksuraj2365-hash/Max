@@ -10,6 +10,7 @@ const builder = require('../../lib/command-builder');
 const actions = require('../../lib/actions');
 const pyterm = require('../../lib/pyterm');
 const toolbox = require('../../lib/toolbox');
+const webdata = require('../../lib/webdata');
 const repoWriter = require('../../lib/repo-writer');
 const tools = require('../../lib/tools');
 const verification = require('../../lib/verification');
@@ -189,6 +190,14 @@ const TOOLS = [
     use: ['`!ai workspace files dikhao`', '`!ai workspace me src/app.js banao`', '`!ai install python package requests`', '`!ai run workspace/main.py`', '`!ai make a zip of my project and send it`'],
   },
   {
+    key: 'live',
+    title: 'Live data (free public APIs)',
+    count: webdata.SOURCE_NAMES.length,
+    list: webdata.SOURCE_NAMES.join(', '),
+    who: 'sab; fixed public sources, read-only, no key (LIVE_DATA=off band karta hai)',
+    use: ['`!ai Kolkata ka mausam kaisa hai`', '`!ai 100 usd to inr`', '`!ai live wikipedia Birbhum`', '`!ai live hacker_news top 5`', '`!ai live arxiv attention is all you need`'],
+  },
+  {
     key: 'toolbox',
     title: 'Toolbox',
     count: toolbox.count,
@@ -223,6 +232,7 @@ const CAPABILITIES = [
   ...TOOLS.map((tool) => `- ${tool.title} (${tool.count}): ${tool.list}. Kaun: ${tool.who}. Example: ${tool.use.join(' | ')}`),
   'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`, `!ai channel chat on/off/status`.',
   'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, evidence-based website/API/DNS/GitHub verification, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
+  'Live data: use live_data (weather, wikipedia, currency, hacker_news, arxiv, geocode) for current weather/forecast, Wikipedia facts, exchange rates, Hacker News, arXiv papers and address-to-coordinates. These read free public APIs; always name the source, and if a lookup fails say so instead of inventing numbers. Users can also type !ai live weather Kolkata.',
   'Toolbox: ' + toolbox.count + ' exact utility tools (text, encode, math, convert, date, dev, discord, fun) via toolbox_run. Use them for ANY calculation, unit/base/date/timezone conversion, hash/encoding, text transform, password/dice or Discord snowflake/permission/timestamp question instead of working it out in your head. Users can also type them directly (!ai slugify Hello World) and see everything with !ai tools toolbox.',
   'Verification tool: use verify_result for public website/API/DNS/GitHub checks. Report PASS, FAIL or UNVERIFIED with evidence. A passing availability check is not a security audit.',
   'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir/delete, workspace_command, workspace_run_python, workspace_zip and workspace_download. To create and run a Python script, write the .py file first, run it with workspace_run_python, then report the real output and exit code. The runner is deliberately restricted: standard-library allowlist only, no filesystem/network/subprocess/environment access, 5-second wall limit and 128 MB address-space limit. To deliver an artifact, create it in the workspace and call workspace_download; for ZIP requests call workspace_zip then workspace_download. ZIP/file delivery is limited to files in that user workspace and 5 MB. Third-party package installation is disabled in the restricted Python runner; use its audited standard-library modules. Never access outside the requesting user workspace or claim an operation succeeded without its result.',
@@ -378,6 +388,7 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'discord_action', description: 'Perform one allowlisted Discord action. Caller, bot and target-channel permissions are checked. channel_delete and role_remove require the actual user message to explicitly say confirm; tool arguments alone cannot authorize destructive actions.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'channel_delete', 'role_create', 'role_rename', 'role_add', 'role_remove', 'slowmode', 'say', 'nickname'] }, name: { type: 'string', maxLength: 90 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 }, user: { type: 'string', maxLength: 100 }, role: { type: 'string', maxLength: 100 }, confirm: { type: 'boolean' } }, required: ['action'], additionalProperties: false } } },
   { type: 'function', function: { name: 'toolbox_run', description: `Run one of MAX's ${toolbox.count} exact utility tools (pure functions, no network or shell). Use it instead of guessing for math, unit/base/date/timezone conversion, text transforms, encodings, hashes, Discord IDs/permissions/timestamps, passwords and dice. Pass the tool name and the raw input text. Categories: ${toolbox.CATEGORIES.map((category) => `${category.name}(${category.count})`).join(', ')}. If unsure about a tool's input format, call toolbox_list first.`, parameters: { type: 'object', properties: { name: { type: 'string', enum: toolbox.names() }, input: { type: 'string', maxLength: toolbox.MAX_INPUT } }, required: ['name'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'live_data', description: 'Read LIVE public data from fixed free APIs (read-only, no key). source=weather: current weather + 3-day forecast for a place. wikipedia: short summary of a topic. currency: exchange rate/conversion, query like "100 usd inr". hacker_news: top/new/best stories, query like "top 5". arxiv: research paper search. geocode: address/place to latitude+longitude. Use this instead of guessing for anything live; name the source in your answer; if it fails, say so, never invent numbers.', parameters: { type: 'object', properties: { source: { type: 'string', enum: webdata.SOURCE_NAMES }, query: { type: 'string', minLength: 1, maxLength: webdata.MAX_QUERY } }, required: ['source', 'query'], additionalProperties: false } } },
   { type: 'function', function: { name: 'toolbox_list', description: 'List toolbox tools. Without a category: every tool name grouped by category. With a category: each tool with its usage format.', parameters: { type: 'object', properties: { category: { type: 'string', maxLength: 24, description: 'Optional exact category: text, encode, math, convert, date, dev, discord, fun. Omit it to list all categories.' } }, additionalProperties: false } } },
 ];
 
@@ -500,6 +511,10 @@ async function runAiTool(name, args, ctx) {
       return found.ok
         ? { ok: true, results: found.results.slice(0, 5).map((item) => ({ title: item.title, url: item.url, snippet: item.snippet })) }
         : { ok: false, error: searchLib.explain(found) };
+    }
+    case 'live_data': {
+      const result = await webdata.lookup(String(input.source || ''), String(input.query || ''), { userId: ctx.author?.id });
+      return result.ok ? { ok: true, source: result.source, text: result.text } : { ok: false, error: result.error, usage: result.usage };
     }
     case 'toolbox_run': {
       const result = toolbox.run(String(input.name || ''), String(input.input ?? ''));
@@ -640,6 +655,22 @@ module.exports = {
           : 'MAX ab is channel ke normal messages ka auto-reply nahi karega.',
         footer: 'Manage Server • per-channel setting • !ai channel chat status',
       }));
+    }
+
+    // `!ai live <source> <query>` reads free public APIs directly, no model call.
+    const liveMatch = /^live\s+([a-z_-]+)(?:\s+([\s\S]*))?$/i.exec(prompt.trim());
+    if (liveMatch) {
+      const result = await webdata.lookup(liveMatch[1], liveMatch[2] || '', { userId: ctx.author?.id });
+      if (result.ok) {
+        return ctx.reply(card({
+          tone: 'ok',
+          emojiKey: 'max_dev',
+          title: `Live — ${result.source}`,
+          body: cut(result.text, 3500),
+          footer: 'free public API • read-only • fixed sources',
+        }));
+      }
+      return ctx.reply(warn(`Live: ${liveMatch[1]}`, result.error, { fields: [{ name: 'Sources', value: webdata.SOURCE_NAMES.join(', ') }] }));
     }
 
     // Toolbox is deterministic: `!ai tools <category>` and `!ai <tool_name> <input>` never need the model.

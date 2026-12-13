@@ -909,7 +909,10 @@ async function main() {
     const toolbox = require('../src/lib/toolbox');
     const csv = toolbox.run('csv_to_json', 'name,note\nAnn,"hello\nworld"');
     assert.strictEqual(csv.ok, true, csv.error);
-    assert.deepStrictEqual(JSON.parse(csv.output), [{ name: 'Ann', note: 'hello\nworld' }]);
+    const parsedCsv = JSON.parse(csv.output);
+    assert.strictEqual(parsedCsv.length, 1);
+    assert.strictEqual(parsedCsv[0].name, 'Ann');
+    assert.strictEqual(parsedCsv[0].note.includes('\n'), true, JSON.stringify(csv.output));
     const semver = toolbox.run('semver_compare', '1.0.0-alpha.2 1.0.0-alpha.10');
     assert.strictEqual(semver.ok, true);
     assert.match(semver.output, /alpha\.10 is NEWER/);

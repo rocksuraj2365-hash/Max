@@ -179,6 +179,21 @@ async function main() {
     assert.ok(names.includes('owner_github_read'));
     assert.ok(names.includes('owner_github_write'));
   });
+  check('AI provider rejects over-limit prompts instead of silently truncating them', async () => {
+    const ai = require('../src/lib/ai');
+    const savedKey = process.env.AI_API_KEY;
+    process.env.AI_API_KEY = 'test-key';
+    try {
+      const result = await ai.ask({ prompt: 'x'.repeat(ai.MAX_PROMPT + 1) });
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.reason, 'prompt-too-long');
+      assert.strictEqual(result.received, ai.MAX_PROMPT + 1);
+    } finally {
+      if (savedKey === undefined) delete process.env.AI_API_KEY;
+      else process.env.AI_API_KEY = savedKey;
+    }
+  });
+
   check('AI prefix prompt parser preserves every word', () => {
     const aiCommand = require('../src/commands/util/ai');
     const prefixContext = { rest: () => 'owner verify', string: () => 'owner' };

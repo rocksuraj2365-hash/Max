@@ -171,8 +171,10 @@ async function completeAfterTools({ messages, models, nextModelIndex, base, key,
 async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature = 0.7, maxTokens = 800, tools = [], executeTool = null, maxToolCalls = 4, toolChoice = 'auto' } = {}) {
   const { key, base } = config();
   if (!key) return { ok: false, reason: 'missing-key' };
-  const clean = clampPrompt(prompt);
-  if (!clean) return { ok: false, reason: 'empty-prompt' };
+  const rawPrompt = String(prompt || '').trim();
+  if (!rawPrompt) return { ok: false, reason: 'empty-prompt' };
+  if (rawPrompt.length > MAX_PROMPT) return { ok: false, reason: 'prompt-too-long', limit: MAX_PROMPT, received: rawPrompt.length };
+  const clean = rawPrompt;
 
   const baseMessages = [
     { role: 'system', content: system },
@@ -310,6 +312,8 @@ function explain(result) {
       return '`AI_API_KEY` is not set on the host. Add it to the panel environment variables, then restart.';
     case 'empty-prompt':
       return 'Ask something — the prompt was empty.';
+    case 'prompt-too-long':
+      return `This request is ${Number(result.received) || 'too many'} characters; the safe limit is ${Number(result.limit) || MAX_PROMPT}. Nothing was silently cut off. Split it into smaller parts and send them separately.`;
     case 'timeout':
       return 'The AI provider took too long (25s). Try a shorter question.';
     case 'network':

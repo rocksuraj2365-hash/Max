@@ -246,7 +246,7 @@ async function classify(text) {
   const quick = quickIntent(text);
   if (quick) return quick;
   if (!aiLib.configured()) return { intent: 'chat' };
-  const result = await aiLib.ask({ system: CLASSIFIER, prompt: String(text).slice(0, 4000), temperature: 0, maxTokens: 120 });
+  const result = await aiLib.ask({ system: CLASSIFIER, prompt: String(text).slice(0, aiLib.MAX_PROMPT || 10000), temperature: 0, maxTokens: 120 });
   if (result.ok) {
     const match = result.text.match(/\{[\s\S]*\}/);
     if (match) {

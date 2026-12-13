@@ -9,6 +9,7 @@ const ops = require('../../lib/ops');
 const builder = require('../../lib/command-builder');
 const actions = require('../../lib/actions');
 const pyterm = require('../../lib/pyterm');
+const toolbox = require('../../lib/toolbox');
 const repoWriter = require('../../lib/repo-writer');
 const tools = require('../../lib/tools');
 const verification = require('../../lib/verification');
@@ -148,6 +149,14 @@ const TOOLS = [
     use: ['`!ai workspace files dikhao`', '`!ai workspace me src/app.js banao`', '`!ai install python package requests`', '`!ai node version check karo`'],
   },
   {
+    key: 'toolbox',
+    title: 'Toolbox',
+    count: toolbox.count,
+    list: toolbox.CATEGORIES.map((category) => `${category.name} ${category.count}`).join(', '),
+    who: 'sab; exact pure utilities, no network/shell',
+    use: ['`!ai slugify Hello World Bot`', '`!ai emi_calculator 500000 9 60`', '`!ai snowflake_decode 175928847299117063`', '`!ai timezone_convert 2026-12-13 18:00 Asia/Kolkata UTC`', '`!ai tools toolbox`'],
+  },
+  {
     key: 'terminal',
     title: 'Sandbox terminal',
     count: pyterm.COMMANDS.length,
@@ -164,6 +173,8 @@ const TOOLS = [
     use: ['`!ai github pe file banao sandbox/demo.py jo print(1) kare`'],
   },
 ];
+// Words that are also normal English: only run these as tools when the user says `!ai tool <name> ...`.
+const TOOLBOX_PLAIN_WORDS = new Set(['upper', 'lower', 'percentage']);
 const TOOL_TOTAL = TOOLS.reduce((sum, tool) => sum + tool.count, 0);
 
 const CAPABILITIES = [
@@ -172,6 +183,7 @@ const CAPABILITIES = [
   ...TOOLS.map((tool) => `- ${tool.title} (${tool.count}): ${tool.list}. Kaun: ${tool.who}. Example: ${tool.use.join(' | ')}`),
   'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`, `!ai channel chat on/off/status`.',
   'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, evidence-based website/API/DNS/GitHub verification, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
+  'Toolbox: ' + toolbox.count + ' exact utility tools (text, encode, math, convert, date, dev, discord, fun) via toolbox_run. Use them for ANY calculation, unit/base/date/timezone conversion, hash/encoding, text transform, password/dice or Discord snowflake/permission/timestamp question instead of working it out in your head. Users can also type them directly (!ai slugify Hello World) and see everything with !ai tools toolbox.',
   'Verification tool: use verify_result for public website/API/DNS/GitHub checks. Report PASS, FAIL or UNVERIFIED with evidence. A passing availability check is not a security audit.',
   'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir and workspace_command for allowlisted version, git, syntax-check and Python package-install commands. Python package install is restricted to requests, colorama, httpx, beautifulsoup4 and python-dateutil, installed as binary wheels into that user workspace. Tell the user which package was installed and where. Never request or claim access outside that workspace. Arbitrary shell commands and script execution are not available on this shared free host.',
   'Discord tool actions are limited to channel_create, role_create, slowmode and say. The caller and MAX bot permissions are checked on every action; never claim success after a failed tool result.',
@@ -298,6 +310,8 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'search_web', description: 'Search the web for current information. Returns real search results when a provider is configured.', parameters: { type: 'object', properties: { query: { type: 'string', minLength: 2, maxLength: 300 } }, required: ['query'], additionalProperties: false } } },
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'toolbox_run', description: `Run one of MAX's ${toolbox.count} exact utility tools (pure functions, no network or shell). Use it instead of guessing for math, unit/base/date/timezone conversion, text transforms, encodings, hashes, Discord IDs/permissions/timestamps, passwords and dice. Pass the tool name and the raw input text. Categories: ${toolbox.CATEGORIES.map((category) => `${category.name}(${category.count})`).join(', ')}. If unsure about a tool's input format, call toolbox_list first.`, parameters: { type: 'object', properties: { name: { type: 'string', enum: toolbox.names() }, input: { type: 'string', maxLength: toolbox.MAX_INPUT } }, required: ['name'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'toolbox_list', description: 'List toolbox tools. Without a category: every tool name grouped by category. With a category: each tool with its usage format.', parameters: { type: 'object', properties: { category: { type: 'string', enum: toolbox.CATEGORIES.map((category) => category.name) } }, additionalProperties: false } } },
 ];
 
 function externalToolsAllowed(ctx) {
@@ -395,6 +409,14 @@ async function runAiTool(name, args, ctx) {
         ? { ok: true, results: found.results.slice(0, 5).map((item) => ({ title: item.title, url: item.url, snippet: item.snippet })) }
         : { ok: false, error: searchLib.explain(found) };
     }
+    case 'toolbox_run': {
+      const result = toolbox.run(String(input.name || ''), String(input.input ?? ''));
+      return result.ok ? { ok: true, tool: result.tool, output: result.output } : { ok: false, error: result.error, usage: result.usage };
+    }
+    case 'toolbox_list': {
+      const category = String(input.category || '');
+      return { ok: true, tools: category ? toolbox.list(category).map((tool) => ({ name: tool.name, usage: tool.usage })) : toolbox.describe('toolbox') };
+    }
     case 'sandbox_command': {
       const command = String(input.command || '').trim().slice(0, 300);
       if (!command) return { ok: false, error: 'A sandbox command is required.' };
@@ -477,6 +499,34 @@ module.exports = {
           : 'MAX ab is channel ke normal messages ka auto-reply nahi karega.',
         footer: 'Manage Server • per-channel setting • !ai channel chat status',
       }));
+    }
+
+    // Toolbox is deterministic: `!ai tools <category>` and `!ai <tool_name> <input>` never need the model.
+    const toolsCategory = /^tools?\s+([a-z]+)\s*$/i.exec(prompt.trim());
+    if (toolsCategory && toolbox.isCategory(toolsCategory[1])) {
+      const category = toolsCategory[1].toLowerCase();
+      return ctx.reply(card({
+        tone: 'info',
+        emojiKey: 'max_dev',
+        title: `Toolbox — ${category}`,
+        body: `\`\`\`\n${cut(toolbox.describe(category), 1700).replace(/```/g, "'''")}\n\`\`\``,
+        footer: 'Use: !ai <tool_name> <input> • pure functions, no shell/network',
+      }));
+    }
+    const explicitTool = /^(?:tool|run)\s+/i.test(prompt.trim());
+    const directTool = toolbox.parseDirect(prompt.trim().replace(/^(?:tool|run)\s+/i, ''));
+    if (directTool && (explicitTool || !TOOLBOX_PLAIN_WORDS.has(directTool.name))) {
+      const result = toolbox.run(directTool.name, directTool.input);
+      if (result.ok) {
+        return ctx.reply(card({
+          tone: 'ok',
+          emojiKey: 'max_dev',
+          title: result.tool,
+          body: `\`\`\`\n${result.output.replace(/```/g, "'''")}\n\`\`\``,
+          footer: `toolbox • ${result.category} • pure function`,
+        }));
+      }
+      return ctx.reply(warn(`Toolbox: ${directTool.name}`, result.error, { fields: [{ name: 'Use', value: `\`${result.usage}\`` }] }));
     }
 
     // `!ai tools` — fixed answer, no model call.

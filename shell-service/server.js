@@ -13,6 +13,8 @@ const MAX_BODY = 64 * 1024;
 const MAX_FILE = 256 * 1024;
 const MAX_WORKSPACE = 5 * 1024 * 1024;
 const MAX_FILES = 100;
+const MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
+const ZIP_SCRIPT = `import os,sys,zipfile\nroot=os.path.realpath(sys.argv[1])\ndest=os.path.realpath(sys.argv[2])\nwith zipfile.ZipFile(dest, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:\n for rel in sys.argv[3:]:\n  full=os.path.realpath(os.path.join(root, rel))\n  if not full.startswith(root + os.sep) or os.path.islink(full) or not os.path.isfile(full):\n   raise ValueError('invalid archive entry')\n  archive.write(full, rel)\n`;
 const RATE_WINDOW = 60000;
 const RATE_LIMIT = 60;
 const PYTHON_PACKAGES = Object.freeze({
@@ -147,14 +149,109 @@ function runFixed(file, args, cwd, timeout = 5000) {
   });
 }
 
+async function runPython(userId, input) {
+  const root = await userRoot(userId);
+  const relative = String(input.file || '');
+  if (!relative || !relative.toLowerCase().endsWith('.py')) return { ok: false, error: 'python-file-required' };
+  const file = await resolveSafe(root, relative);
+  const stat = await fs.lstat(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 64 * 1024) return { ok: false, error: 'invalid-python-file' };
+  const runner = path.join(__dirname, 'python-runner.py');
+  return new Promise((resolve) => {
+    execFile('prlimit', [
+      '--as=134217728', '--cpu=3', '--nproc=1', '--nofile=32', '--',
+      'python3', '-I', '-S', runner, file,
+    ], {
+      cwd: root,
+      timeout: 6000,
+      maxBuffer: 16 * 1024,
+      env: { PATH: process.env.PATH || '/usr/bin:/bin', HOME: root, LANG: 'C.UTF-8' },
+      windowsHide: true,
+    }, (error, stdout, stderr) => {
+      const output = String(stdout || stderr || (error ? error.message : 'Script completed.')).slice(0, 12000);
+      resolve({
+        ok: !error,
+        file: relative,
+        exitCode: Number.isInteger(error && error.code) ? error.code : error ? 1 : 0,
+        output,
+        ...(error?.killed ? { error: 'execution-time-limit' } : {}),
+        sandbox: 'restricted-python-no-network-no-filesystem',
+      });
+    });
+  });
+}
+
+async function collectWorkspaceFiles(root, relative) {
+  const target = relative === '.' ? root : await resolveSafe(root, relative);
+  const stat = await fs.lstat(target);
+  if (stat.isSymbolicLink()) throw new Error('symlink-blocked');
+  if (stat.isFile()) return [relative];
+  if (!stat.isDirectory()) throw new Error('unsupported-file-type');
+  const collected = [];
+  async function walk(dir, prefix) {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      if (prefix === '.' && entry.name === '.exports') continue;
+      const childRel = prefix === '.' ? entry.name : prefix + '/' + entry.name;
+      const child = path.join(dir, entry.name);
+      const childStat = await fs.lstat(child);
+      if (childStat.isSymbolicLink()) throw new Error('symlink-blocked');
+      if (childStat.isDirectory()) await walk(child, childRel);
+      else if (childStat.isFile()) collected.push(childRel);
+      if (collected.length > MAX_FILES) throw new Error('archive-file-limit');
+    }
+  }
+  await walk(target, relative);
+  return collected;
+}
+
+async function createWorkspaceZip(userId, input) {
+  const root = await userRoot(userId);
+  const requested = Array.isArray(input.paths) ? input.paths.slice(0, 20).map((value) => String(value || '').slice(0, 300)) : [];
+  let files = [];
+  if (!requested.length) {
+    files = await collectWorkspaceFiles(root, '.');
+  } else {
+    for (const item of requested) {
+      if (!item || item === '.exports' || item.startsWith('.exports/')) throw new Error('invalid-archive-path');
+      files.push(...await collectWorkspaceFiles(root, item));
+    }
+  }
+  files = [...new Set(files)].filter((item) => item !== '.exports' && !item.startsWith('.exports/'));
+  if (!files.length) return { ok: false, error: 'no-files-to-archive' };
+  const baseName = String(input.name || 'workspace.zip').split(/[\\/]/).pop().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+  const archiveName = (baseName || 'workspace.zip').toLowerCase().endsWith('.zip') ? baseName : baseName + '.zip';
+  const archiveRel = '.exports/' + archiveName;
+  const archivePath = await resolveSafe(root, archiveRel, true);
+  await fs.mkdir(path.dirname(archivePath), { recursive: true, mode: 0o700 });
+  await fs.rm(archivePath, { force: true });
+  await new Promise((resolve, reject) => {
+    execFile('python3', ['-I', '-S', '-c', ZIP_SCRIPT, root, archivePath, ...files], {
+      cwd: root, timeout: 20000, maxBuffer: 8192,
+      env: { PATH: process.env.PATH || '/usr/bin:/bin', HOME: root, LANG: 'C.UTF-8' },
+    }, (error, stdout, stderr) => error ? reject(new Error(String(stderr || error.message).slice(0, 180))) : resolve(stdout));
+  });
+  const stat = await fs.stat(archivePath);
+  if (stat.size > MAX_ARCHIVE_BYTES) {
+    await fs.rm(archivePath, { force: true });
+    return { ok: false, error: 'archive-too-large' };
+  }
+  const usage = await workspaceStats(root);
+  if (usage.bytes > MAX_WORKSPACE || usage.files > MAX_FILES) {
+    await fs.rm(archivePath, { force: true });
+    return { ok: false, error: 'workspace-quota' };
+  }
+  return { ok: true, path: archiveRel, bytes: stat.size, files: files.length };
+}
+
 async function command(userId, input) {
   const root = await userRoot(userId);
   const cmd = String(input.command || '').toLowerCase();
   const relative = String(input.path || '.');
   const cwd = relative === '.' ? root : await resolveSafe(root, relative);
-  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'install-python-package'];
+  const allowed = ['help', 'pwd', 'ls', 'python-version', 'node-version', 'npm-version', 'pip-version', 'git-version', 'curl-version', 'bash-version', 'git-init', 'git-status', 'syntax-check', 'install-python-package', 'run-python'];
   if (!allowed.includes(cmd)) return { ok: false, error: 'command-not-allowed', allowed };
-  if (cmd === 'help') return { ok: true, output: allowed.join(', '), note: 'Restricted workspace utility API; not an unrestricted shell.' };
+  if (cmd === 'help') return { ok: true, output: allowed.join(', '), note: 'Restricted workspace utility API; Python execution is limited to a no-network, no-filesystem runner.' };
+  if (cmd === 'run-python') return runPython(userId, input);
   if (cmd === 'pwd') return { ok: true, output: relative === '.' ? '/workspace' : '/workspace/' + relative };
   if (cmd === 'ls') return { ok: true, entries: await listDirectory(root, relative) };
   const versions = {
@@ -192,7 +289,7 @@ async function command(userId, input) {
       installed: spec,
       path: '.python-packages',
       output: result.output,
-      note: 'Wheel-only install into this user workspace. Python script execution is not enabled by this API.',
+      note: 'Wheel-only install into this user workspace. The restricted script runner currently exposes only its standard-library allowlist.',
     };
   }
   if (cmd === 'git-init') return runFixed('git', ['init'], root);
@@ -212,7 +309,7 @@ async function command(userId, input) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') {
-    return send(res, 200, { ok: true, service: 'MAX Workspace API', version: '0.1.0', features: ['per-user-files', 'safe-commands', 'python-node-syntax-check', 'git-status'], persistence: 'ephemeral-render-free', arbitraryExecution: false, pythonPackageInstall: Object.keys(PYTHON_PACKAGES) });
+    return send(res, 200, { ok: true, service: 'MAX Workspace API', version: '0.1.0', features: ['per-user-files', 'safe-commands', 'restricted-python-execution', 'zip-export', 'file-download', 'python-node-syntax-check', 'git-status'], persistence: 'ephemeral-render-free', arbitraryExecution: false, pythonPackageInstall: Object.keys(PYTHON_PACKAGES) });
   }
   if (!TOKEN) return send(res, 503, { ok: false, error: 'service-not-configured' });
   if (!authorized(req)) return send(res, 401, { ok: false, error: 'unauthorized' });
@@ -254,6 +351,19 @@ async function handle(req, res) {
       const relative = url.searchParams.get('path') || '.';
       return send(res, 200, { ok: true, path: relative, entries: await listDirectory(root, relative) });
     }
+    if (req.method === 'POST' && url.pathname === '/v1/files/zip') {
+      const result = await createWorkspaceZip(userId, input);
+      return send(res, result.ok ? 200 : 400, result);
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/files/download') {
+      const root = await userRoot(userId);
+      const relative = url.searchParams.get('path') || '';
+      const target = await resolveSafe(root, relative);
+      const stat = await fs.lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_ARCHIVE_BYTES) return send(res, 400, { ok: false, error: 'invalid-download-file' });
+      const content = await fs.readFile(target);
+      return send(res, 200, { ok: true, path: relative, name: path.basename(target), bytes: stat.size, contentBase64: content.toString('base64') });
+    }
     if (req.method === 'POST' && url.pathname === '/v1/files/mkdir') {
       const root = await userRoot(userId);
       const target = await resolveSafe(root, String(input.path || ''), true);
@@ -284,4 +394,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { console.error(error); process.exit(1); });
-module.exports = { handle, command, safeRelative, validUserId, allowedPythonPackages: Object.keys(PYTHON_PACKAGES) };
+module.exports = { handle, command, runPython, createWorkspaceZip, safeRelative, validUserId, allowedPythonPackages: Object.keys(PYTHON_PACKAGES) };

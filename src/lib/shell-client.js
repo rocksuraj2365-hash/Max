@@ -74,6 +74,10 @@ function mkdir(userId, path) {
   return request('POST', '/v1/files/mkdir', userId, { path: String(path || '').slice(0, 300) });
 }
 
+function remove(userId, path) {
+  return request('POST', '/v1/files/delete', userId, { path: String(path || '').slice(0, 300) });
+}
+
 function zip(userId, paths = [], name = 'workspace.zip') {
   return request('POST', '/v1/files/zip', userId, {
     paths: Array.isArray(paths) ? paths.slice(0, 20).map((value) => String(value).slice(0, 300)) : [],
@@ -91,4 +95,4 @@ async function download(userId, path) {
   }
 }
 
-module.exports = { config, request, command, list, read, write, mkdir, zip, download, MAX_TEXT };
+module.exports = { config, request, command, list, read, write, mkdir, remove, zip, download, MAX_TEXT };

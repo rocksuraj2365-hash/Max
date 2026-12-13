@@ -209,7 +209,7 @@ const CAPABILITIES = [
 ].join('\n');
 
 function wantsTools(text) {
-  return /^(tools?|tools? list|my tools|kya kar sakta hai|kya kya kar sakta hai)\??$/i.test(String(text).trim());
+  return /^(?:tools?|tools?\s+(?:list|dekh(?:o)?|dikha(?:o)?|check(?:\s+kar(?:na)?)?|show|bata(?:o)?|available)|my tools|kya kar sakta hai|kya kya kar sakta hai)\??$/i.test(String(text).trim());
 }
 
 const ACTION_VERBS = /\b(banao|bana\s*do|bana\s*de|create|make|add|rename|badlo|badal|delete|hatao?|remove|slowmode|nickname|bhej|bhejo|send|post|karo)\b/i;

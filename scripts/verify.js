@@ -129,6 +129,13 @@ async function main() {
     assert.ok(names.includes('owner_github_read'));
     assert.ok(names.includes('owner_github_write'));
   });
+  check('AI prefix prompt parser preserves every word', () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const prefixContext = { rest: () => 'owner verify', string: () => 'owner' };
+    const slashContext = { rest: () => '', string: () => 'owner verify' };
+    assert.strictEqual(aiCommand.promptFromContext(prefixContext), 'owner verify');
+    assert.strictEqual(aiCommand.promptFromContext(slashContext), 'owner verify');
+  });
 
   // ---------------------------------------------------------- verification tool
   section('Evidence-based verification');

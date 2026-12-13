@@ -11,6 +11,7 @@ const actions = require('../../lib/actions');
 const pyterm = require('../../lib/pyterm');
 const repoWriter = require('../../lib/repo-writer');
 const tools = require('../../lib/tools');
+const verification = require('../../lib/verification');
 const owners = require('../../lib/owners');
 
 const DEFAULT_DAILY_LIMIT = 40;
@@ -129,6 +130,14 @@ const TOOLS = [
     use: ['`!ai fetch https://discord.js.org`', '`!ai dns resolve karo discord.com`', '`!ai github repo owner/name`'],
   },
   {
+    key: 'verification',
+    title: 'Verification tool',
+    count: 1,
+    list: 'website, API, DNS and public GitHub repository checks with evidence',
+    who: 'sab (read-only public checks)',
+    use: ['`!ai verify website https://example.com`', '`!ai verify api https://example.com/health`'],
+  },
+  {
     key: 'terminal',
     title: 'Sandbox terminal',
     count: pyterm.COMMANDS.length,
@@ -152,7 +161,8 @@ const CAPABILITIES = [
   'Tools ko seedhe natural language ya `!ai <kaam>` se use karne ka tareeqa samjhao. Channel chat ko `!ai channel chat on/off/status` se current channel me configure kiya ja sakta hai.',
   ...TOOLS.map((tool) => `- ${tool.title} (${tool.count}): ${tool.list}. Kaun: ${tool.who}. Example: ${tool.use.join(' | ')}`),
   'Extra: `!ai tools` (ye list), `!ai status`, `!ai reset`, `!ai limit 200`, `!ai channel chat on/off/status`.',
-  'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
+  'Groq function calling is active for diagnostics, server overview, channel/role/case lists, web search, evidence-based website/API/DNS/GitHub verification, the safe sandbox and limited Discord actions. Use a tool when real data or an action is needed, wait for its result, then explain what actually happened.',
+  'Verification tool: use verify_result for public website/API/DNS/GitHub checks. Report PASS, FAIL or UNVERIFIED with evidence. A passing availability check is not a security audit.',
   'Discord tool actions are limited to channel_create, role_create, slowmode and say. The caller and MAX bot permissions are checked on every action; never claim success after a failed tool result.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
   'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
@@ -268,6 +278,7 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'fetch_public_url', description: 'Fetch and summarize a public HTTPS webpage. Read-only; private, local and metadata addresses are blocked. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { url: { type: 'string', minLength: 8, maxLength: 500 } }, required: ['url'], additionalProperties: false } } },
   { type: 'function', function: { name: 'lookup_dns', description: 'Resolve public DNS A/AAAA records for a hostname. Does not scan ports. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { host: { type: 'string', minLength: 3, maxLength: 253 } }, required: ['host'], additionalProperties: false } } },
   { type: 'function', function: { name: 'github_repo', description: 'Read public GitHub repository metadata such as stars, language and default branch. Read-only. Available only to server managers or the bot owner.', parameters: { type: 'object', properties: { repository: { type: 'string', minLength: 3, maxLength: 200 } }, required: ['repository'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'verify_result', description: 'Verify a public website, JSON API, DNS hostname or public GitHub repository. Returns PASS, FAIL or UNVERIFIED with actual evidence. Read-only; never claims a security audit.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ['website', 'api', 'dns', 'github'] }, target: { type: 'string', minLength: 3, maxLength: 500 }, expected_text: { type: 'string', maxLength: 200 }, expected_status: { type: 'integer', minimum: 100, maximum: 599 } }, required: ['type', 'target'], additionalProperties: false } } },
   { type: 'function', function: { name: 'search_web', description: 'Search the web for current information. Returns real search results when a provider is configured.', parameters: { type: 'object', properties: { query: { type: 'string', minLength: 2, maxLength: 300 } }, required: ['query'], additionalProperties: false } } },
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
@@ -339,6 +350,15 @@ async function runAiTool(name, args, ctx) {
       if (!externalToolsAllowed(ctx)) return { ok: false, error: 'GitHub lookup is limited to server managers or the bot owner.' };
       const result = await tools.githubRepo(String(input.repository || '').trim());
       return result.ok ? { ok: true, repository: result } : { ok: false, error: result.reason || 'GitHub lookup failed.' };
+    }
+    case 'verify_result': {
+      const result = await verification.verifyTarget({
+        type: input.type,
+        target: input.target,
+        expectedText: input.expected_text,
+        expectedStatus: input.expected_status,
+      });
+      return result;
     }
     case 'search_web': {
       const query = String(input.query || '').trim().slice(0, 300);

@@ -61,8 +61,20 @@ function forget(messageId) {
   return true;
 }
 
+function forgetUser(userId) {
+  const id = String(userId || '');
+  if (!id) return 0;
+  const map = prune(all());
+  let removed = 0;
+  for (const [messageId, entry] of Object.entries(map)) {
+    if (String(entry.userId || '') === id) { delete map[messageId]; removed += 1; }
+  }
+  if (removed) db.setConfig('app', DB_KEY, map);
+  return removed;
+}
+
 function count() {
   return Object.keys(prune(all())).length;
 }
 
-module.exports = { remember, get, forget, count, prune, TTL_MS, MAX_THREADS, DB_KEY };
+module.exports = { remember, get, forget, forgetUser, count, prune, TTL_MS, MAX_THREADS, DB_KEY };

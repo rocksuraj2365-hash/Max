@@ -471,6 +471,128 @@ async function main() {
     assert.match(replies.pop(), /snowflake_decode/);
   });
 
+  await checkAsync('live data: every source works against stubbed public APIs and respects cache and pings', async () => {
+    const webdata = require('../src/lib/webdata');
+    const original = global.fetch;
+    const calls = [];
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    global.fetch = async (url) => {
+      const text = String(url);
+      calls.push(text);
+      if (text.includes('geocoding-api.open-meteo.com')) return json({ results: [{ name: 'Suri', admin1: 'West Bengal', country: 'India', latitude: 23.9, longitude: 87.5 }] });
+      if (text.includes('api.open-meteo.com/v1/forecast')) return json({ current: { temperature_2m: 25.5, apparent_temperature: 27, relative_humidity_2m: 60, weather_code: 3, wind_speed_10m: 8, precipitation: 0 }, daily: { time: ['2026-12-13', '2026-12-14', '2026-12-15'], temperature_2m_min: [15, 16, 17], temperature_2m_max: [28, 29, 30], precipitation_probability_max: [10, 20, 30] } });
+      if (text.includes('en.wikipedia.org/w/api.php')) return json(['Suri', ['Suri, West Bengal'], [''], ['x']]);
+      if (text.includes('rest_v1/page/summary/Suri%2C_West_Bengal')) return json({ title: 'Suri, West Bengal', description: 'City in India', extract: 'Suri is a city in Birbhum.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Suri' } } });
+      if (text.includes('api.frankfurter.dev')) return json({ amount: 1, base: 'USD', date: '2026-12-11', rates: { INR: 83.25 } });
+      if (text.endsWith('/topstories.json')) return json([111, 222]);
+      if (text.includes('/item/111.json')) return json({ id: 111, title: 'Hello @everyone <@123456789012345678>', score: 5, by: 'bob', url: 'https://example.test/a' });
+      if (text.includes('/item/222.json')) return json({ id: 222, title: 'Second', score: 3, by: 'amy' });
+      if (text.includes('export.arxiv.org')) return new Response('<feed><entry><id>http://arxiv.org/abs/1</id><published>2020-01-02T00:00:00Z</published><title>Paper &amp; One</title><summary> A summary. </summary></entry></feed>', { status: 200 });
+      if (text.includes('nominatim.openstreetmap.org')) return json([{ display_name: 'Suri, India', lat: '23.9', lon: '87.5', category: 'place', type: 'city' }]);
+      throw new Error(`unexpected request ${text}`);
+    };
+    try {
+      webdata.resetForTests();
+      const user = { userId: 'live-test' };
+      assert.match((await webdata.lookup('weather', 'Suri', user)).text, /Suri, West Bengal, India[\s\S]*Now: 25\.5°C[\s\S]*Overcast[\s\S]*2026-12-14: 16–29°C/);
+      const before = calls.length;
+      const again = await webdata.lookup('weather', 'Suri', user);
+      assert.ok(again.ok && again.cached === true && calls.length === before, 'second identical lookup must come from cache');
+      assert.match((await webdata.lookup('wikipedia', 'Suri', user)).text, /Suri, West Bengal — City in India\nSuri is a city in Birbhum\./);
+      assert.match((await webdata.lookup('currency', '100 usd inr', user)).text, /100 USD = 8325 INR/);
+      assert.match((await webdata.lookup('currency', 'usd to inr', user)).text, /1 USD = 83\.25 INR/);
+      const hn = await webdata.lookup('hn', 'top 2', user);
+      assert.ok(hn.ok, hn.error);
+      assert.ok(!/@everyone/.test(hn.text) && !/<@1234/.test(hn.text), 'third-party text must not be able to ping');
+      assert.match(hn.text, /1\. Hello[\s\S]*2\. Second/);
+      assert.match((await webdata.lookup('arxiv', 'paper one', user)).text, /Paper & One \(2020-01-02\)[\s\S]*A summary\./);
+      assert.match((await webdata.lookup('geocode', 'Suri', user)).text, /Latitude: 23\.9\s+Longitude: 87\.5/);
+      for (const url of calls) assert.ok(webdata.HOSTS.has(new URL(url).hostname), `request to ${url}`);
+    } finally {
+      global.fetch = original;
+      webdata.resetForTests();
+    }
+  });
+
+  await checkAsync('live data: allowlist, redirects, input limits, rate limit and kill switch', async () => {
+    const webdata = require('../src/lib/webdata');
+    const original = global.fetch;
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(String(url));
+      return new Response('', { status: 302, headers: { location: 'https://evil.example/steal' } });
+    };
+    try {
+      webdata.resetForTests();
+      const user = { userId: 'safety' };
+      const redirected = await webdata.lookup('currency', '5 usd inr', user);
+      assert.strictEqual(redirected.ok, false);
+      assert.ok(!calls.some((url) => url.includes('evil.example')), 'redirect to a foreign host was followed');
+      await assert.rejects(() => webdata.httpGet('http://api.open-meteo.com/v1/forecast'), /allowlist/);
+      await assert.rejects(() => webdata.httpGet('https://example.com/'), /allowlist/);
+      assert.strictEqual((await webdata.lookup('shell', 'ls', user)).ok, false);
+      assert.strictEqual((await webdata.lookup('constructor', 'x', user)).ok, false);
+      assert.strictEqual((await webdata.lookup('weather', '', user)).ok, false);
+      assert.strictEqual((await webdata.lookup('weather', 'x'.repeat(webdata.MAX_QUERY + 1), user)).ok, false);
+      assert.strictEqual((await webdata.lookup('currency', 'not a pair', user)).ok, false);
+      const off = await webdata.lookup('currency', '5 usd inr', { userId: 'off', env: { LIVE_DATA: 'off' } });
+      assert.ok(!off.ok && /band/.test(off.error));
+      let last = null;
+      for (let i = 0; i <= webdata.LIMIT_PER_MINUTE; i += 1) last = await webdata.lookup('currency', `${i + 1} usd inr`, { userId: 'spammer' });
+      assert.ok(!last.ok && /Bahut zyada/.test(last.error), 'per-user rate limit missing');
+      assert.strictEqual((await webdata.lookup('currency', '9 usd inr', { userId: 'someone-else' })).error.includes('Bahut zyada'), false);
+    } finally {
+      global.fetch = original;
+      webdata.resetForTests();
+    }
+  });
+
+  await checkAsync('live data: the AI can call it and users can type it directly', async () => {
+    const aiCommand = require('../src/commands/util/ai');
+    const webdata = require('../src/lib/webdata');
+    const tool = aiCommand.AI_FUNCTION_TOOLS.find((item) => item.function.name === 'live_data');
+    assert.ok(tool, 'live_data function missing');
+    assert.deepStrictEqual(tool.function.parameters.properties.source.enum, webdata.SOURCE_NAMES);
+    assert.deepStrictEqual(tool.function.parameters.required, ['source', 'query']);
+    assert.match(aiCommand.CAPABILITIES, /live_data/);
+    assert.ok(aiCommand.TOOL_TOTAL >= 120, `only ${aiCommand.TOOL_TOTAL} tools`);
+    const original = global.fetch;
+    global.fetch = async () => new Response(JSON.stringify({ amount: 1, base: 'USD', date: '2026-12-11', rates: { INR: 80 } }), { status: 200 });
+    try {
+      webdata.resetForTests();
+      const viaAi = await aiCommand.runAiTool('live_data', { source: 'currency', query: '2 usd inr' }, { author: { id: '444444444444444444' } });
+      assert.ok(viaAi.ok, viaAi.error);
+      assert.match(viaAi.text, /2 USD = 160 INR/);
+      const replies = [];
+      const base = {
+        author: { id: '444444444444444444', tag: 'tester#0004' },
+        guild: { id: 'g-live' },
+        guildId: 'g-live',
+        member: { permissions: { has: () => false } },
+        rest: () => '',
+        defer: async () => {},
+        reply: async (payload) => { replies.push(JSON.stringify(payload)); return {}; },
+      };
+      await aiCommand.execute({ ...base, string: () => 'live currency 3 usd inr' });
+      assert.match(replies.pop(), /3 USD = 240 INR/);
+      await aiCommand.execute({ ...base, string: () => 'live nonsense x' });
+      assert.match(replies.pop(), /Unknown source/);
+    } finally {
+      global.fetch = original;
+      webdata.resetForTests();
+    }
+  });
+
+  check('live data: the client stays a fixed-host read-only module', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'webdata.js'), 'utf8');
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    assert.strictEqual((code.match(/\bfetch\(/g) || []).length, 1, 'only httpGet may call fetch');
+    for (const text of ['child' + '_process', "require\\(['\"](node:)?(fs|net|http|https|vm|os)['\"]\\)", '\\bprocess\\.(exit|kill)', '(^|[^\\w.])ev' + 'al\\(', '\\bnew Fun' + 'ction\\b']) {
+      assert.ok(!new RegExp(text).test(source), `webdata.js must not match ${text}`);
+    }
+    assert.ok(source.includes("redirect: 'manual'"), 'redirects must be checked manually against the allowlist');
+  });
+
   await checkAsync('web search falls back to the next provider after HTTP 429', async () => {
     const searchLib = require('../src/lib/search');
     const originalFetch = global.fetch;

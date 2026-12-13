@@ -226,7 +226,7 @@ const CAPABILITIES = [
   'Toolbox: ' + toolbox.count + ' exact utility tools (text, encode, math, convert, date, dev, discord, fun) via toolbox_run. Use them for ANY calculation, unit/base/date/timezone conversion, hash/encoding, text transform, password/dice or Discord snowflake/permission/timestamp question instead of working it out in your head. Users can also type them directly (!ai slugify Hello World) and see everything with !ai tools toolbox.',
   'Verification tool: use verify_result for public website/API/DNS/GitHub checks. Report PASS, FAIL or UNVERIFIED with evidence. A passing availability check is not a security audit.',
   'Workspace tools: every request is scoped to the requesting Discord user ID. Use workspace_list/read/write/mkdir/delete, workspace_command, workspace_run_python, workspace_zip and workspace_download. To create and run a Python script, write the .py file first, run it with workspace_run_python, then report the real output and exit code. The runner is deliberately restricted: standard-library allowlist only, no filesystem/network/subprocess/environment access, 5-second wall limit and 128 MB address-space limit. To deliver an artifact, create it in the workspace and call workspace_download; for ZIP requests call workspace_zip then workspace_download. ZIP/file delivery is limited to files in that user workspace and 5 MB. Python package installation remains allowlisted to requests, colorama, httpx, beautifulsoup4 and python-dateutil. Never access outside the requesting user workspace or claim an operation succeeded without its result.',
-  'Discord tool actions are limited to channel_create, role_create, slowmode and say. The caller and MAX bot permissions are checked on every action; never claim success after a failed tool result.',
+  'Discord actions include channel/role create, rename, add/remove, slowmode, say and nickname. Caller, bot and target-channel permissions are checked. Destructive actions require the actual user message to contain explicit confirmation; never infer confirmation from tool arguments.',
   'Permission na ho to saaf batao kaunsa chahiye. Kabhi mat bolo ki tool chala diya jab tak uska result message me na ho.',
   'Real Shell/terminal nahi hai — woh security ke liye jaanbujh kar nahi diya (token chori ka khatra). channel create, role, slowmode jaise kaam ke liye upar wale tools hain.',
   '"main text AI hu" kabhi mat bolo.',
@@ -376,7 +376,7 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'owner_github_write', description: 'OWNER MODE ONLY: create or update a file in approved sandbox/docs/notes/snippets/src paths in the configured GitHub repository. Owner-auth and CI policy files are protected. Never include secrets.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 160 }, content: { type: 'string', minLength: 1, maxLength: 200000 }, message: { type: 'string', maxLength: 200 } }, required: ['path', 'content'], additionalProperties: false } } },
   { type: 'function', function: { name: 'search_web', description: 'Search the web for current information. Returns real search results when a provider is configured.', parameters: { type: 'object', properties: { query: { type: 'string', minLength: 2, maxLength: 300 } }, required: ['query'], additionalProperties: false } } },
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
-  { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'discord_action', description: 'Perform one allowlisted Discord action. Caller, bot and target-channel permissions are checked. channel_delete and role_remove require the actual user message to explicitly say confirm; tool arguments alone cannot authorize destructive actions.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'channel_delete', 'role_create', 'role_rename', 'role_add', 'role_remove', 'slowmode', 'say', 'nickname'] }, name: { type: 'string', maxLength: 90 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 }, user: { type: 'string', maxLength: 100 }, role: { type: 'string', maxLength: 100 }, confirm: { type: 'boolean' } }, required: ['action'], additionalProperties: false } } },
   { type: 'function', function: { name: 'toolbox_run', description: `Run one of MAX's ${toolbox.count} exact utility tools (pure functions, no network or shell). Use it instead of guessing for math, unit/base/date/timezone conversion, text transforms, encodings, hashes, Discord IDs/permissions/timestamps, passwords and dice. Pass the tool name and the raw input text. Categories: ${toolbox.CATEGORIES.map((category) => `${category.name}(${category.count})`).join(', ')}. If unsure about a tool's input format, call toolbox_list first.`, parameters: { type: 'object', properties: { name: { type: 'string', enum: toolbox.names() }, input: { type: 'string', maxLength: toolbox.MAX_INPUT } }, required: ['name'], additionalProperties: false } } },
   { type: 'function', function: { name: 'toolbox_list', description: 'List toolbox tools. Without a category: every tool name grouped by category. With a category: each tool with its usage format.', parameters: { type: 'object', properties: { category: { type: 'string', maxLength: 24, description: 'Optional exact category: text, encode, math, convert, date, dev, discord, fun. Omit it to list all categories.' } }, additionalProperties: false } } },
 ];
@@ -386,7 +386,7 @@ function externalToolsAllowed(ctx) {
   return owners.isOwner(ctx.author?.id) || Boolean(permissions?.has?.('ManageGuild'));
 }
 
-async function runAiTool(name, args, ctx) {
+async function runAiTool(name, args, { ...ctx, userPrompt: prompt }) {
   const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
   switch (name) {
     case 'get_bot_diagnostics':
@@ -470,7 +470,7 @@ async function runAiTool(name, args, ctx) {
     case 'workspace_mkdir':
       return shellClient.mkdir(ctx.author?.id, input.path);
     case 'workspace_delete':
-      if (input.confirm !== true) return { ok: false, error: 'Explicit confirmation is required before deleting a workspace file.' };
+      if (input.confirm !== true || !/(?:^|\s)confirm(?:\s|$)/i.test(String(ctx.userPrompt || ''))) return { ok: false, error: 'The original user request must explicitly contain the word confirm before deleting a workspace file.' };
       return shellClient.remove(ctx.author?.id, input.path);
     case 'workspace_run_python':
       return shellClient.command(ctx.author?.id, 'run-python', { file: input.file });
@@ -517,19 +517,19 @@ async function runAiTool(name, args, ctx) {
     }
     case 'discord_action': {
       const action = String(input.action || '');
-      if (!['channel_create', 'role_create', 'slowmode', 'say'].includes(action)) {
-        return { ok: false, error: 'That Discord action is not in the safe tool allowlist.' };
-      }
+      if (!Object.prototype.hasOwnProperty.call(actions.ACTIONS, action)) return { ok: false, error: 'That Discord action is not in the action registry.' };
       if (!ctx.guild) return { ok: false, error: 'Discord actions require a server.' };
+      const userConfirmed = /(?:^|\\s)confirm(?:\\s|$)/i.test(String(ctx.userPrompt || ''));
       const params = {
-        name: String(input.name || '').slice(0, 80),
+        name: String(input.name || '').slice(0, 90),
         type: input.type === 'voice' ? 'voice' : 'text',
         seconds: Math.max(0, Math.min(21600, Number(input.seconds) || 0)),
         text: String(input.text || '').slice(0, 1500),
+        channel: String(input.channel || '').slice(0, 100),
+        user: String(input.user || '').slice(0, 100),
+        role: String(input.role || '').slice(0, 100),
       };
-      const target = input.channel ? ctx.guild.channels.cache.find((channel) => channel.id === String(input.channel) || channel.name?.toLowerCase() === String(input.channel).replace(/^#/, '').toLowerCase()) : ctx.channel;
-      if (input.channel && !target) return { ok: false, error: 'The requested channel was not found in this server.' };
-      const actionCtx = { ...ctx, channelArg: async () => target };
+      const actionCtx = { ...ctx, explicitConfirmation: input.confirm === true && userConfirmed };
       const result = await actions.run(action, params, actionCtx, { isOwner: owners.isOwner(ctx.author.id) });
       return result.ok ? { ok: true, message: result.message, ref: result.ref || null } : { ok: false, error: result.message };
     }
@@ -827,7 +827,7 @@ module.exports = {
           history: [],
           system: `${aiLib.DEFAULT_SYSTEM} You are handling a real Discord action. You MUST use the discord_action function tool for supported actions. Never claim success without an ok:true tool result.`,
           tools: AI_FUNCTION_TOOLS,
-          executeTool: (name, args) => runAiTool(name, args, ctx),
+          executeTool: (name, args) => runAiTool(name, args, { ...ctx, userPrompt: prompt }),
           maxToolCalls: 2,
           toolChoice: { type: 'function', function: { name: 'discord_action' } },
           maxTokens: 450,
@@ -1026,7 +1026,7 @@ module.exports = {
     const ownerSystem = isVerifiedOwnerMode
       ? ' OWNER MODE IS ACTIVE for the authenticated Discord owner. Understand the full request, plan multi-step work, use the available tools, inspect their real results, and continue until the requested task is complete or a real blocker is reached. GitHub read/write tools are available only in this mode and remain path-restricted. Use workspace tools only inside the requesting owner workspace. Never claim a deploy occurred unless a deployment tool reports success. You may suggest a new tool integration, but do not invent or self-authorize a tool; new integrations must be added to the codebase, reviewed against the same policy, tested, and deployed by the owner. Never reveal secrets or bypass any allowlist.'
       : '';
-    const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}${ownerSystem}`, tools: AI_FUNCTION_TOOLS, executeTool: (name, args) => runAiTool(name, args, ctx), maxToolCalls: isVerifiedOwnerMode ? 6 : 4 });
+    const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}${ownerSystem}`, tools: AI_FUNCTION_TOOLS, executeTool: (name, args) => runAiTool(name, args, { ...ctx, userPrompt: prompt }), maxToolCalls: isVerifiedOwnerMode ? 6 : 4 });
     if (!result.ok) {
       // Fetch is useful even when Groq is rate-limited: return the real page text
       // rather than discarding a successful HTTP response behind an AI error.

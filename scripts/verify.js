@@ -874,6 +874,10 @@ async function main() {
     assert.strictEqual(actions.allowed('channel_create', sendOnly).ok, false);
     assert.strictEqual(actions.allowed('say', sendOnly).ok, true);
     assert.strictEqual(actions.allowed('shell', sendOnly).ok, false);
+    assert.strictEqual(actions.snowflake('<@222222222222222222>'), '222222222222222222');
+    assert.strictEqual(actions.snowflake('<@&333333333333333333>', 'role'), '333333333333333333');
+    assert.strictEqual(actions.snowflake('222222222222222222'), '222222222222222222');
+    assert.strictEqual(actions.snowflake('not-a-discord-id'), null);
 
     const command = commands.get('ai');
     const plan = command.fallbackAction('create a channel #rules');

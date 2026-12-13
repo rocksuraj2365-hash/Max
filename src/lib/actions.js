@@ -50,6 +50,7 @@ const ACTIONS = Object.freeze({
     permissions: ['ManageRoles'],
     params: ['user', 'role'],
     destructive: true,
+    confirm: true,
   },
   slowmode: {
     label: 'Set slowmode in a channel',
@@ -99,9 +100,9 @@ function cleanName(value, max = 60) {
 function snowflake(value, kind = 'user') {
   if (value && typeof value === 'object' && value.id) return String(value.id);
   const raw = String(value || '').trim();
-  const mention = kind === 'role' ? /^<@&(\\d{17,20})>$/.exec(raw) : /^<@!?(\\d{17,20})>$/.exec(raw);
+  const mention = kind === 'role' ? /^<@&(\d{17,20})>$/.exec(raw) : /^<@!?(\d{17,20})>$/.exec(raw);
   if (mention) return mention[1];
-  return /^\\d{17,20}$/.test(raw) ? raw : null;
+  return /^\d{17,20}$/.test(raw) ? raw : null;
 }
 
 async function resolveActionMember(guild, ctx, value, index = 0) {
@@ -130,6 +131,27 @@ async function resolveActionRole(guild, ctx, value, index = 0) {
   return guild.roles.cache.find((role) => role.name.toLowerCase() === query) || null;
 }
 
+async function resolveActionChannel(guild, ctx, value) {
+  const raw = value ?? ctx.channel;
+  if (!raw) return null;
+  if (typeof raw === 'object' && raw.id) return String(raw.guildId || raw.guild?.id || guild.id) === String(guild.id) ? raw : null;
+  const text = String(raw).trim();
+  const mention = /^<#(\d{17,20})>$/.exec(text);
+  const id = mention ? mention[1] : /^\d{17,20}$/.test(text) ? text : null;
+  if (id) return guild.channels.cache.get(id) || guild.channels.fetch(id).catch(() => null);
+  const name = text.replace(/^#/, '').toLowerCase();
+  return guild.channels.cache.find((channel) => channel.name?.toLowerCase() === name) || null;
+}
+
+function checkChannelPermissions(channel, actor, bot, required) {
+  if (!channel?.permissionsFor) return { ok: false, message: 'Could not verify permissions in the target channel.' };
+  for (const pair of [[actor, 'You'], [bot, 'MAX']]) {
+    const permissions = pair[0] && channel.permissionsFor(pair[0]);
+    const missing = required.filter((flag) => !permissions?.has?.(flag));
+    if (missing.length) return { ok: false, message: pair[1] + ' lacks ' + missing.join(', ') + ' in #' + (channel.name || channel.id) + '.' };
+  }
+  return { ok: true };
+}
 /** Execute one action. Returns { ok, message } — never throws to the caller. */
 async function run(action, params, ctx, { isOwner = false } = {}) {
   const gate = allowed(action, ctx.memberPermissions || ctx.member, { isOwner });
@@ -160,7 +182,7 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
         const query = cleanName(p.name, 90).replace(/^#/, '').toLowerCase().replace(/\s+/g, '-');
         const channel = guild.channels.cache.find((entry) => entry.name?.toLowerCase() === query);
         if (!channel) return { ok: false, message: `\`${query}\` naam ka channel nahi mila.` };
-        if (!p.confirm) return { ok: false, message: `Confirm chahiye: dobara likho "confirm" ke saath.` };
+        if (ctx.explicitConfirmation !== true) return { ok: false, message: 'Explicit confirmation required: repeat this deletion request with the word confirm.' };
         await channel.delete(`AI action by ${ctx.author.tag}`);
         db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:channel_delete', reason: query });
         return { ok: true, message: `Channel delete ho gaya: #${query}` };
@@ -187,8 +209,8 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
       }
       case 'role_add':
       case 'role_remove': {
-        if (action === 'role_remove' && p.confirm !== true) {
-          return { ok: false, message: 'Confirmation required: repeat the request with confirm before removing a role.' };
+        if (action === 'role_remove' && ctx.explicitConfirmation !== true) {
+          return { ok: false, message: 'Explicit confirmation required: repeat this role-removal request with the word confirm.' };
         }
         const member = await resolveActionMember(guild, ctx, p.user, 0);
         const role = await resolveActionRole(guild, ctx, p.role, 1);
@@ -205,16 +227,22 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
       }
       case 'slowmode': {
         const seconds = Math.max(0, Math.min(21600, Number(p.seconds) || 0));
-        const channel = (await ctx.channelArg(1)) || ctx.channel;
-        if (!channel?.setRateLimitPerUser) return { ok: false, message: 'Text channel batao.' };
+        const channel = await resolveActionChannel(guild, ctx, p.channel);
+        if (!channel?.setRateLimitPerUser) return { ok: false, message: 'Target text channel nahi mila.' };
+        const actor = ctx.member || await guild.members.fetch(ctx.author.id).catch(() => null);
+        const channelGate = checkChannelPermissions(channel, actor, me, ['ManageChannels']);
+        if (!channelGate.ok) return { ok: false, message: channelGate.message };
         await channel.setRateLimitPerUser(seconds, `AI action by ${ctx.author.tag}`);
         db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:slowmode', reason: `${seconds}s` });
         return { ok: true, message: `Slowmode ${seconds}s set: ${channel}` };
       }
       case 'say': {
-        const channel = (await ctx.channelArg(1)) || ctx.channel;
+        const channel = await resolveActionChannel(guild, ctx, p.channel);
         const text = String(p.text || '').slice(0, 2000);
-        if (!channel?.isTextBased?.() || !text) return { ok: false, message: 'Channel aur text batao.' };
+        if (!channel?.isTextBased?.() || !text) return { ok: false, message: 'Target text channel aur message batao.' };
+        const actor = ctx.member || await guild.members.fetch(ctx.author.id).catch(() => null);
+        const channelGate = checkChannelPermissions(channel, actor, me, ['ViewChannel', 'SendMessages']);
+        if (!channelGate.ok) return { ok: false, message: channelGate.message };
         await channel.send({ content: text, allowedMentions: { parse: [] } });
         db.recordAction({ guildId: guild.id, userId: channel.id, moderatorId: ctx.author.id, action: 'ai:say', reason: text.slice(0, 120) });
         return { ok: true, message: `Message bhej diya: ${channel}` };
@@ -240,4 +268,4 @@ async function run(action, params, ctx, { isOwner = false } = {}) {
   }
 }
 
-module.exports = { ACTIONS, FLAG, allowed, run, cleanName, snowflake, resolveActionMember, resolveActionRole };
+module.exports = { ACTIONS, FLAG, allowed, run, cleanName, snowflake, resolveActionMember, resolveActionRole, resolveActionChannel, checkChannelPermissions };

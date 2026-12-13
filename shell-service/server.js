@@ -13,6 +13,7 @@ const MAX_BODY = 2 * 1024 * 1024;
 const MAX_FILE = 256 * 1024;
 const MAX_WORKSPACE = 5 * 1024 * 1024;
 const MAX_FILES = 100;
+const MAX_DIRECTORIES = 100;
 const MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
 const ZIP_SCRIPT = `import os,sys,zipfile\nroot=os.path.realpath(sys.argv[1])\ndest=os.path.realpath(sys.argv[2])\nwith zipfile.ZipFile(dest, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:\n for rel in sys.argv[3:]:\n  full=os.path.realpath(os.path.join(root, rel))\n  if not full.startswith(root + os.sep) or os.path.islink(full) or not os.path.isfile(full):\n   raise ValueError('invalid archive entry')\n  archive.write(full, rel)\n`;
 const RATE_WINDOW = 60000;
@@ -50,6 +51,12 @@ function authorized(req) {
 
 function rateAllowed(key) {
   const now = Date.now();
+  if (rates.size > 1000) {
+    for (const [storedKey, stored] of rates) {
+      if (now - stored.start > RATE_WINDOW * 2) rates.delete(storedKey);
+      if (rates.size <= 1000) break;
+    }
+  }
   const entry = rates.get(key) || { start: now, count: 0 };
   if (now - entry.start >= RATE_WINDOW) { entry.start = now; entry.count = 0; }
   entry.count += 1;
@@ -110,17 +117,18 @@ async function resolveSafe(root, relative, createParents = false) {
 async function workspaceStats(root) {
   let bytes = 0;
   let files = 0;
+  let directories = 0;
   async function walk(dir) {
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       const stat = await fs.lstat(full);
       if (stat.isSymbolicLink()) throw new Error('symlink-blocked');
-      if (stat.isDirectory()) await walk(full);
+      if (stat.isDirectory()) { directories += 1; await walk(full); }
       else if (stat.isFile()) { files += 1; bytes += stat.size; }
     }
   }
   await walk(root);
-  return { bytes, files };
+  return { bytes, files, directories };
 }
 
 async function listDirectory(root, relative) {
@@ -239,7 +247,7 @@ async function createWorkspaceZip(userId, input) {
     return { ok: false, error: 'archive-too-large' };
   }
   const usage = await workspaceStats(root);
-  if (usage.bytes > MAX_WORKSPACE || usage.files > MAX_FILES) {
+  if (usage.bytes > MAX_WORKSPACE || usage.files > MAX_FILES || usage.directories > MAX_DIRECTORIES) {
     await fs.rm(archivePath, { force: true });
     return { ok: false, error: 'workspace-quota' };
   }
@@ -268,6 +276,9 @@ async function command(userId, input) {
   };
   if (versions[cmd]) return runFixed(versions[cmd][0], versions[cmd][1], root);
   if (cmd === 'install-python-package') {
+    return { ok: false, error: 'package-install-disabled', note: 'The restricted Python runner intentionally exposes only audited standard-library modules. Third-party packages are not made importable because they can access network or filesystem APIs.' };
+  }
+  if (false && cmd === 'install-python-package') {
     const packageName = String(input.package || '').trim().toLowerCase();
     const spec = PYTHON_PACKAGES[packageName];
     if (!spec) {
@@ -338,6 +349,7 @@ async function handle(req, res) {
       const stats = await workspaceStats(root);
       const previous = await fs.stat(target).catch(() => null);
       if (!previous && stats.files >= MAX_FILES) return send(res, 413, { ok: false, error: 'file-count-limit' });
+      if (stats.directories > MAX_DIRECTORIES) return send(res, 413, { ok: false, error: 'directory-count-limit' });
       if (stats.bytes - (previous ? previous.size : 0) + Buffer.byteLength(content) > MAX_WORKSPACE) return send(res, 413, { ok: false, error: 'workspace-quota' });
       await fs.writeFile(target, content, { encoding: 'utf8', mode: 0o600 });
       return send(res, 200, { ok: true, path: String(input.path), bytes: Buffer.byteLength(content) });
@@ -369,9 +381,25 @@ async function handle(req, res) {
     }
     if (req.method === 'POST' && url.pathname === '/v1/files/mkdir') {
       const root = await userRoot(userId);
-      const target = await resolveSafe(root, String(input.path || ''), true);
+      const relative = String(input.path || '');
+      const parts = safeRelative(relative);
+      const usage = await workspaceStats(root);
+      let cursor = root;
+      let missing = 0;
+      for (const part of parts) {
+        cursor = path.join(cursor, part);
+        try {
+          const stat = await fs.lstat(cursor);
+          if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('invalid-directory-path');
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          missing += 1;
+        }
+      }
+      if (usage.directories + missing > MAX_DIRECTORIES) return send(res, 413, { ok: false, error: 'directory-count-limit' });
+      const target = await resolveSafe(root, relative, true);
       await fs.mkdir(target, { recursive: true, mode: 0o700 });
-      return send(res, 200, { ok: true, path: String(input.path) });
+      return send(res, 200, { ok: true, path: relative });
     }
     if (req.method === 'POST' && url.pathname === '/v1/files/delete') {
       const root = await userRoot(userId);

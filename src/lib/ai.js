@@ -101,7 +101,7 @@ function toolExecutionFallback(results, model, offered, failure = null) {
       'The tool operation(s) ran, but the AI provider could not complete its follow-up response.',
       failureLine,
       'Actual tool results:',
-      lines.join('\\n\\n'),
+      lines.join('\n\n'),
     ].filter(Boolean).join('\\n\\n'),
     model,
     toolsUsed: results.length,

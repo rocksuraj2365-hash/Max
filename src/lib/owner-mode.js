@@ -24,6 +24,7 @@ function isActive(userId) {
 
 function setActive(userId, enabled) {
   if (!owners.isOwner(userId)) return { ok: false, error: 'owner-only' };
+  if (enabled && !isVerified(userId)) return { ok: false, error: 'owner-not-verified' };
   db.setConfig(STORE, KEY, Boolean(enabled));
   db.recordAction({
     guildId: 'global',

@@ -15,6 +15,7 @@ const tools = require('../../lib/tools');
 const verification = require('../../lib/verification');
 const shellClient = require('../../lib/shell-client');
 const owners = require('../../lib/owners');
+const ownerMode = require('../../lib/owner-mode');
 
 const DEFAULT_DAILY_LIMIT = 40;
 const history = new Map();
@@ -310,6 +311,8 @@ const AI_FUNCTION_TOOLS = [
   { type: 'function', function: { name: 'workspace_run_python', description: 'Run a Python script already saved in the requesting user private workspace. Restricted computation sandbox: no filesystem, network, subprocess, environment or unrestricted imports. Use workspace_write first if the script needs to be created.', parameters: { type: 'object', properties: { file: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['file'], additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_zip', description: 'Create a ZIP archive from selected files/folders in the requesting user private workspace. After creating it, call workspace_download to send the ZIP as a Discord attachment.', parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20 }, name: { type: 'string', maxLength: 100 } }, additionalProperties: false } } },
   { type: 'function', function: { name: 'workspace_download', description: 'Send a file from the requesting user private workspace as a Discord attachment in the current channel. Use this after creating a file or ZIP when the user asks to receive/download it.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['path'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'owner_github_read', description: 'OWNER MODE ONLY: read a text file from the configured GitHub repository. Never read secrets, credentials, owner-auth files or CI workflows.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 160 } }, required: ['path'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'owner_github_write', description: 'OWNER MODE ONLY: create or update a file in approved sandbox/docs/notes/snippets/src paths in the configured GitHub repository. Owner-auth and CI policy files are protected. Never include secrets.', parameters: { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 160 }, content: { type: 'string', minLength: 1, maxLength: 200000 }, message: { type: 'string', maxLength: 200 } }, required: ['path', 'content'], additionalProperties: false } } },
   { type: 'function', function: { name: 'search_web', description: 'Search the web for current information. Returns real search results when a provider is configured.', parameters: { type: 'object', properties: { query: { type: 'string', minLength: 2, maxLength: 300 } }, required: ['query'], additionalProperties: false } } },
   { type: 'function', function: { name: 'sandbox_command', description: 'Run one of MAX’s safe allowlisted sandbox utilities only: calc, hash, b64, json, uuid, rand, stats or help. This is not a shell.', parameters: { type: 'object', properties: { command: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['command'], additionalProperties: false } } },
   { type: 'function', function: { name: 'discord_action', description: 'Perform a non-destructive Discord action in the current server. Caller and bot permissions are checked. Allowed actions: channel_create, role_create, slowmode, say. Never use this to delete or remove anything.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['channel_create', 'role_create', 'slowmode', 'say'] }, name: { type: 'string', maxLength: 80 }, type: { type: 'string', enum: ['text', 'voice'] }, seconds: { type: 'integer', minimum: 0, maximum: 21600 }, text: { type: 'string', maxLength: 1500 }, channel: { type: 'string', maxLength: 100 } }, required: ['action'], additionalProperties: false } } },
@@ -409,6 +412,14 @@ async function runAiTool(name, args, ctx) {
       return shellClient.zip(ctx.author?.id, input.paths || [], input.name || 'workspace.zip');
     case 'workspace_download':
       return deliverWorkspaceFile(ctx, input.path);
+    case 'owner_github_read': {
+      if (!owners.isOwner(ctx.author?.id) || !ownerMode.isActive(ctx.author?.id)) return { ok: false, error: 'Owner Mode is not active for this account.' };
+      return repoWriter.readFile({ path: input.path });
+    }
+    case 'owner_github_write': {
+      if (!owners.isOwner(ctx.author?.id) || !ownerMode.isActive(ctx.author?.id)) return { ok: false, error: 'Owner Mode is not active for this account.' };
+      return repoWriter.writeFile({ path: input.path, content: input.content, message: input.message || 'chore: update via MAX Owner Mode' });
+    }
     case 'search_web': {
       const query = String(input.query || '').trim().slice(0, 300);
       if (!query) return { ok: false, error: 'A search query is required.' };
@@ -489,6 +500,22 @@ module.exports = {
     if (!prompt) {
       return ctx.reply(err('Kuch pucho', '`!ai kya haal hai` — bas ek hi command, sab kuch isi se.'));
     }
+
+    // The immutable Discord account ID is the verification factor; usernames are never trusted.
+    const ownerControl = /^owner\\s+(verify|status|on|off)\\s*$/i.exec(prompt);
+    if (ownerControl) {
+      if (!owners.isOwner(ctx.author?.id)) return ctx.reply(err('Owner verification failed', 'This account is not the configured MAX owner.'));
+      const action = ownerControl[1].toLowerCase();
+      if (action === 'verify') {
+        return ctx.reply(card({ tone: 'ok', emojiKey: 'max_ok', title: 'Owner verified', body: 'Discord account ID matched the single configured owner ID. Use `!ai owner on` to activate the private Owner Mode.', footer: 'Username is not used for authentication' }));
+      }
+      if (action === 'status') {
+        return ctx.reply(card({ tone: ownerMode.isActive(ctx.author.id) ? 'ok' : 'neutral', emojiKey: 'max_ai', title: 'Owner Mode', body: ownerMode.isActive(ctx.author.id) ? 'Active. Owner-only GitHub and workspace tools are available.' : 'Off. Verify with `!ai owner verify`, then activate with `!ai owner on`.', footer: 'Single-account access control' }));
+      }
+      const changed = ownerMode.setActive(ctx.author.id, action === 'on');
+      return ctx.reply(card({ tone: changed.enabled ? 'ok' : 'warn', emojiKey: 'max_ai', title: changed.enabled ? 'Owner Mode enabled' : 'Owner Mode disabled', body: changed.enabled ? 'Owner-only AI tools are now enabled for this Discord account.' : 'Owner-only AI tools are disabled.', footer: 'All allowlists and workspace boundaries remain enforced' }));
+    }
+    const isVerifiedOwnerMode = owners.isOwner(ctx.author?.id) && ownerMode.isActive(ctx.author?.id);
 
     if (wantsLimit(prompt)) {
       const wanted = Number(String(prompt).match(/(\d{1,4})/)?.[1]);
@@ -898,7 +925,10 @@ module.exports = {
       }
     }
 
-    const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}`, tools: AI_FUNCTION_TOOLS, executeTool: (name, args) => runAiTool(name, args, ctx), maxToolCalls: 4 });
+    const ownerSystem = isVerifiedOwnerMode
+      ? ' OWNER MODE IS ACTIVE for the authenticated Discord owner. Understand the full request, plan multi-step work, use the available tools, inspect their real results, and continue until the requested task is complete or a real blocker is reached. GitHub read/write tools are available only in this mode and remain path-restricted. Use workspace tools only inside the requesting owner workspace. Never claim a deploy occurred unless a deployment tool reports success. You may suggest a new tool integration, but do not invent or self-authorize a tool; new integrations must be added to the codebase, reviewed against the same policy, tested, and deployed by the owner. Never reveal secrets or bypass any allowlist.'
+      : '';
+    const result = await aiLib.ask({ prompt: question, history: prior, system: `${aiLib.DEFAULT_SYSTEM} ${CAPABILITIES}${ownerSystem}`, tools: AI_FUNCTION_TOOLS, executeTool: (name, args) => runAiTool(name, args, ctx), maxToolCalls: isVerifiedOwnerMode ? 6 : 4 });
     if (!result.ok) {
       // Fetch is useful even when Groq is rate-limited: return the real page text
       // rather than discarding a successful HTTP response behind an AI error.

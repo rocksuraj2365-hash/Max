@@ -622,7 +622,7 @@ define('dev', 'semver_compare', 'semver_compare <v1> <v2>', 'Which version is ne
   const parts = tokens(need(t, 'semver_compare 1.2.3 1.10.0'));
   if (parts.length !== 2) bad('Use: semver_compare 1.2.3 1.10.0');
   const parse = (v) => {
-    const m = /^v?(0|[1-9]\d*)\\.(0|[1-9]\d*)\\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$/.exec(v);
+    const m = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(v);
     if (!m) return bad('Invalid SemVer. Use x.y.z with optional prerelease/build metadata.');
     const pre = m[4] ? m[4].split('.') : [];
     if (pre.some((part) => !part || /^0\d+$/.test(part))) return bad('Invalid SemVer prerelease identifier.');

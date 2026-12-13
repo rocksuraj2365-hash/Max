@@ -83,14 +83,32 @@ function boundedHistory(history) {
   return selected.reverse();
 }
 
+function summarizeToolResult(name, result) {
+  if (result == null) return 'No result was returned.';
+  if (result.ok === false || result.success === false) return `Failed: ${String(result.error || result.message || 'The operation was refused.').slice(0, 700)}`;
+  if (name === 'toolbox_list') {
+    const categories = (result.categories || []).map((item) => `${item.name} (${item.count})`).join(', ');
+    const tools = (result.tools || []).map((item) => `• ${item.name}${item.usage ? ` — ${item.usage}` : ''}${item.description ? `: ${item.description}` : ''}`).join('\n');
+    return [categories ? `Categories: ${categories}` : '', tools ? `Available tools:\n${tools}` : ''].filter(Boolean).join('\n\n') || 'The toolbox returned no entries.';
+  }
+  if (name === 'toolbox_run') return `${result.tool || 'Tool'} result:\n${String(result.output || 'No output.')}`;
+  for (const key of ['output', 'text', 'message', 'summary']) {
+    if (typeof result[key] === 'string' && result[key]) return result[key].slice(0, 1800);
+  }
+  if (Array.isArray(result.results)) {
+    return result.results.slice(0, 10).map((item, index) => `${index + 1}. ${item.title || item.name || 'Result'}${item.url ? ` — ${item.url}` : ''}${item.snippet ? `\n${item.snippet}` : ''}`).join('\n');
+  }
+  const data = result.data && typeof result.data === 'object' ? result.data : result;
+  return Object.entries(data).filter(([key]) => key !== 'ok').slice(0, 16)
+    .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : Array.isArray(value) ? value.map((entry) => typeof entry === 'object' ? Object.values(entry).join(' · ') : String(entry)).join(', ') : JSON.stringify(value)}`)
+    .join('\n').slice(0, 1800) || 'The operation completed without additional details.';
+}
+
 function toolExecutionFallback(results, model, offered, failure = null) {
   const lines = results.map(({ name, result }) => {
     const failed = result && (result.ok === false || result.success === false);
     const label = failed ? 'FAILED' : 'RESULT';
-    let detail;
-    try { detail = JSON.stringify(result ?? { ok: false, error: 'No result returned.' }); }
-    catch { detail = String(result); }
-    return `[${label}] ${name}: ${detail.slice(0, 1800)}`;
+    return `[${label}] ${name}:\n${summarizeToolResult(name, result)}`;
   });
   const failureLine = failure?.reason
     ? `Provider error: ${failure.reason}${failure.detail ? ` — ${String(failure.detail).slice(0, 500)}` : ''}`
@@ -205,12 +223,13 @@ async function ask({ prompt, system = DEFAULT_SYSTEM, history = [], temperature 
           detail = (await res.text().catch(() => '')).slice(0, 300);
         }
         const modelProblem = /model|decommission|does not exist|not found|not supported/i.test(detail) && (res.status === 400 || res.status === 404);
+        const toolSchemaProblem = canUseTools && res.status === 400 && /tool|function|schema|parameter|invalid.*json/i.test(detail);
         const transientProviderError = [408, 409, 429, 500, 502, 503, 504].includes(res.status);
         lastFailure = { ok: false, reason: 'http-' + res.status, detail, model };
         // Try the next configured model for transient provider failures. Once a tool
         // has run, stop rather than replaying a possibly state-changing operation.
         if (executedTools) return completeAfterTools({ messages, models, nextModelIndex: models.indexOf(model) + 1, base, key, temperature, maxTokens, toolResults, offered: tools.length, originalModel: model, providerError: lastFailure });
-        if (modelProblem || transientProviderError) break;
+        if (modelProblem || toolSchemaProblem || transientProviderError) break;
         return lastFailure;
       }
 

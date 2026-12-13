@@ -326,7 +326,7 @@ async function planAction(text) {
   const quick = fallbackAction(text);
   if (quick) return quick;
   if (!aiLib.configured()) return null;
-  const result = await aiLib.ask({ system: ACTION_SYSTEM, prompt: String(text).slice(0, 4000), temperature: 0, maxTokens: 200 });
+  const result = await aiLib.ask({ system: ACTION_SYSTEM, prompt: String(text).slice(0, aiLib.MAX_PROMPT || 10000), temperature: 0, maxTokens: 200 });
   if (!result.ok) return null;
   const match = result.text.match(/\{[\s\S]*\}/);
   if (!match) return null;

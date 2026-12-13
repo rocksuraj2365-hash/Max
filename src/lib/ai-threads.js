@@ -11,6 +11,7 @@ const db = require('./db');
 const DB_KEY = 'app.ai.threads';
 const MAX_THREADS = 150;
 const TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_HISTORY_CHARS = 10000;
 
 function all() {
   const raw = db.getConfig('app', DB_KEY, {});
@@ -32,6 +33,19 @@ function prune(map, now = Date.now()) {
   return out;
 }
 
+function boundedHistory(history) {
+  const out = [];
+  let remaining = MAX_HISTORY_CHARS;
+  for (const turn of (Array.isArray(history) ? history : []).slice(-12).reverse()) {
+    if (!turn || !['user', 'assistant'].includes(turn.role) || remaining <= 0) continue;
+    const content = String(turn.content || '').slice(0, remaining);
+    if (!content) continue;
+    out.push({ role: turn.role, content });
+    remaining -= content.length;
+  }
+  return out.reverse();
+}
+
 function remember(messageId, { userId, history = [], model = '', guildId = null, channelId = null }) {
   if (!messageId) return null;
   const map = prune(all());
@@ -39,7 +53,7 @@ function remember(messageId, { userId, history = [], model = '', guildId = null,
     userId: String(userId || ''),
     guildId: guildId ? String(guildId) : null,
     channelId: channelId ? String(channelId) : null,
-    history: history.slice(-12),
+    history: boundedHistory(history),
     model,
     at: Date.now(),
   };
@@ -77,4 +91,4 @@ function count() {
   return Object.keys(prune(all())).length;
 }
 
-module.exports = { remember, get, forget, forgetUser, count, prune, TTL_MS, MAX_THREADS, DB_KEY };
+module.exports = { remember, get, forget, forgetUser, count, prune, boundedHistory, TTL_MS, MAX_THREADS, MAX_HISTORY_CHARS, DB_KEY };

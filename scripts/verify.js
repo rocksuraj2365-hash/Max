@@ -179,6 +179,13 @@ async function main() {
     assert.ok(names.includes('owner_github_read'));
     assert.ok(names.includes('owner_github_write'));
   });
+  check('persisted AI reply history is bounded by turn count and characters', () => {
+    const threads = require('../src/lib/ai-threads');
+    const history = threads.boundedHistory([{ role: 'user', content: 'a'.repeat(9000) }, { role: 'assistant', content: 'b'.repeat(9000) }]);
+    assert.strictEqual(history.length, 2);
+    assert.strictEqual(history.reduce((sum, turn) => sum + turn.content.length, 0), threads.MAX_HISTORY_CHARS);
+  });
+
   check('AI provider rejects over-limit prompts instead of silently truncating them', async () => {
     const ai = require('../src/lib/ai');
     const savedKey = process.env.AI_API_KEY;

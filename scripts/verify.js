@@ -260,8 +260,9 @@ async function main() {
     process.env.AI_PROVIDER = 'groq';
     process.env.AI_BASE_URL = 'https://ai.example.test/v1';
     process.env.AI_MODEL = 'tool-result-test-model';
-    global.fetch = async () => {
+    global.fetch = async (_url, options) => {
       calls += 1;
+      const body = JSON.parse(options.body);
       if (calls === 1) {
         return new Response(JSON.stringify({
           choices: [{ message: {
@@ -270,8 +271,15 @@ async function main() {
           } }],
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
-      return new Response(JSON.stringify({ error: { message: 'rate limit reached' } }), {
-        status: 429, headers: { 'content-type': 'application/json' },
+      if (calls === 2) {
+        return new Response(JSON.stringify({ error: { message: 'rate limit reached' } }), {
+          status: 429, headers: { 'content-type': 'application/json' },
+        });
+      }
+      assert.ok(!body.tools, 'recovery request must not replay tools');
+      assert.ok(body.messages.some((message) => message.role === 'tool'), 'recovery request must retain completed tool output');
+      return new Response(JSON.stringify({ model: body.model, choices: [{ message: { content: 'Recovered final answer.' } }] }), {
+        status: 200, headers: { 'content-type': 'application/json' },
       });
     };
     try {

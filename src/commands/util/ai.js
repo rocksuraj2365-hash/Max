@@ -679,7 +679,7 @@ module.exports = {
     }
 
     if (/\b(?:pip\s+install|install(?:\s+the)?\s+(?:python\s+)?package)\b/i.test(prompt)) {
-      return ctx.reply(err('Package installation disabled', 'MAX runs Python in a restricted standard-library-only sandbox. Third-party packages are not installed or imported because they can access network and filesystem APIs.'));
+      return ctx.reply(err('Package installation disabled', 'MAX uses a restricted standard-library-only Python sandbox. Third-party packages are not installed or imported because they can access network and filesystem APIs.'));
     }
 
     // Simple workspace operations are routed directly so Groq rate limits cannot block them.

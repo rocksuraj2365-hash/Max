@@ -907,12 +907,12 @@ async function main() {
 
   check('toolbox handles multiline CSV, SemVer precedence and invalid timezone dates', () => {
     const toolbox = require('../src/lib/toolbox');
-    const csv = toolbox.run('csv_to_json', 'name,note\\nAnn,"""hello\\nworld"""');
+    const csv = toolbox.run('csv_to_json', 'name,note\nAnn,"""hello\nworld"""');
     assert.strictEqual(csv.ok, true);
-    assert.deepStrictEqual(JSON.parse(csv.output), [{ name: 'Ann', note: '"hello\\nworld"' }]);
+    assert.deepStrictEqual(JSON.parse(csv.output), [{ name: 'Ann', note: '"hello\nworld"' }]);
     const semver = toolbox.run('semver_compare', '1.0.0-alpha.2 1.0.0-alpha.10');
     assert.strictEqual(semver.ok, true);
-    assert.match(semver.output, /alpha\\.10 is NEWER/);
+    assert.match(semver.output, /alpha\.10 is NEWER/);
     const build = toolbox.run('semver_compare', '1.2.3+build.1 1.2.3+build.2');
     assert.match(build.output, /same/);
     const invalid = toolbox.run('timezone_convert', '2026-02-30 10:00 UTC Asia/Kolkata');

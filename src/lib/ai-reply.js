@@ -3,6 +3,7 @@
 const db = require('./db');
 const aiLib = require('./ai');
 const threads = require('./ai-threads');
+const live = require('./live-ai');
 const { card, cut, err } = require('./cards');
 
 // Reuse the exact tool registry and guarded executor used by !ai. Loaded lazily to
@@ -72,7 +73,7 @@ async function handle(client, message) {
     const commandTools = aiTools();
     const toolCtx = { ...toolContext(client, message), userPrompt: message.content };
     const requiresDiscordAction = /(?:create|make|banao|bana\s*do).{0,35}\b(channel|role)\b|\b(channel|role)\b.{0,35}(?:create|make|banao|bana\s*do)|\bslowmode\b|\b(send|post|bhej|bhejo)\b.{0,50}\b(channel|message)\b/i.test(message.content);
-    const result = await aiLib.ask({
+    const result = await live.respond(message, {
       prompt: message.content,
       history,
       system: `${aiLib.DEFAULT_SYSTEM} This is a continuation of a Discord conversation. You have the same safe tools as a normal MAX AI request. Use them whenever the user asks for current server data, web information or an allowed Discord action. Never claim an action happened without a successful tool result.`,
@@ -82,17 +83,17 @@ async function handle(client, message) {
       toolChoice: requiresDiscordAction ? { type: 'function', function: { name: 'discord_action' } } : 'auto',
     });
     if (!result.ok) {
-      await message.reply(err('AI could not answer', aiLib.explain(result))).catch(() => {});
+      await result.send(err('AI could not answer', aiLib.explain(result)));
       return true;
     }
     const turns = [...history, { role: 'user', content: message.content }, { role: 'assistant', content: result.text }].slice(-16);
-    const sent = await message.reply(card({
+    const sent = await result.send(card({
       tone: 'info',
       emojiKey: 'max_ai',
       title: 'MAX AI',
       body: cut(result.text, 3200),
       footer: 'Max AI • Developed By @notmaxxz • reply karke aage baat karo',
-    })).catch(() => null);
+    }));
     if (sent?.id) {
       threads.remember(sent.id, { userId: message.author.id, history: turns, model: result.model, guildId: message.guild.id, channelId: message.channel.id });
     }
@@ -121,7 +122,7 @@ async function handle(client, message) {
   const commandTools = aiTools();
   const toolCtx = { ...toolContext(client, message), userPrompt: message.content };
   const requiresDiscordAction = /(?:create|make|banao|bana\s*do).{0,35}\b(channel|role)\b|\b(channel|role)\b.{0,35}(?:create|make|banao|bana\s*do)|\bslowmode\b|\b(send|post|bhej|bhejo)\b.{0,50}\b(channel|message)\b/i.test(message.content);
-  const result = await aiLib.ask({
+  const result = await live.respond(message, {
     prompt: `In #${message.channel.name || 'this-channel'}, ${message.author.username || message.author.tag} said: ${message.content.slice(0, 10000)}. If this is an explicit request to perform a supported Discord action, call the matching function tool and wait for its real result. Do not merely describe or simulate the action.`,
     history: prior,
     system: `${aiLib.DEFAULT_SYSTEM} You are participating in an opt-in public Discord channel conversation. You can use the supplied read-only and Discord action tools. For a clear request such as creating a channel, creating a role, setting slowmode or sending a message, use the discord_action tool. The backend checks both the member's and MAX's permissions. If denied, explain the exact permission failure. Never say you lack tools when tools are supplied. Follow the ongoing conversation, be welcoming to different members, do not expose private data, and keep replies concise.`,
@@ -135,6 +136,7 @@ async function handle(client, message) {
   });
   if (!result.ok) {
     channelLastReply.delete(channelId);
+    await result.discard();
     return false;
   }
 
@@ -142,13 +144,13 @@ async function handle(client, message) {
   channelHistory.set(channelId, turns);
   trimMap(channelHistory);
 
-  const sent = await message.reply(card({
+  const sent = await result.send(card({
     tone: 'info',
     emojiKey: 'max_ai',
     title: 'MAX',
     body: cut(result.text, 1800),
     footer: `Max AI • Developed By @notmaxxz • channel chat${result.toolsUsed ? ` • ${result.toolsUsed} tool(s) used` : ''}`,
-  })).catch(() => null);
+  }));
 
   if (sent?.id) {
     threads.remember(sent.id, {
@@ -162,4 +164,33 @@ async function handle(client, message) {
   return true;
 }
 
-module.exports = { handle };
+/** "@MAX <sawaal>" starts a live chat when the text is not a command. */
+async function mention(client, message) {
+  const match = new RegExp(`^<@!?${client.user.id}>\\s*`);
+  const content = String(message.content || '').trim();
+  if (!match.test(content) || !aiLib.configured()) return false;
+  const userKey = 'mention:' + message.author.id;
+  if (Date.now() - (userLastReply.get(userKey) || 0) < USER_COOLDOWN_MS) return false;
+  userLastReply.set(userKey, Date.now());
+  trimMap(userLastReply);
+  const prompt = content.replace(match, '').trim() || 'Hello!';
+  const commandTools = aiTools();
+  const toolCtx = { ...toolContext(client, message), userPrompt: prompt };
+  const result = await live.respond(message, {
+    prompt,
+    tools: commandTools.AI_FUNCTION_TOOLS,
+    executeTool: (name, args) => commandTools.runAiTool(name, args, toolCtx),
+    maxToolCalls: 4,
+  });
+  if (!result.ok) {
+    await result.send(err('AI could not answer', aiLib.explain(result)));
+    return true;
+  }
+  const sent = await result.send(card({ tone: 'info', emojiKey: 'max_ai', title: 'MAX AI', body: cut(result.text, 3200), footer: 'Max AI • reply karke aage baat karo' }));
+  if (sent?.id) {
+    threads.remember(sent.id, { userId: message.author.id, history: [{ role: 'user', content: prompt }, { role: 'assistant', content: result.text }], model: result.model, guildId: message.guild.id, channelId: message.channel.id });
+  }
+  return true;
+}
+
+module.exports = { handle, mention };

@@ -55,13 +55,13 @@ module.exports = {
       if (known) parsed = { name: candidate, rest: tail.join(' ') };
     }
 
-    if (!parsed) return;
+    if (!parsed) return aiReply.mention(client, message);
 
     const command = client.commands.get(parsed.name) || client.commands.get(client.aliases.get(parsed.name));
     if (!command) {
       // AI-generated custom commands (safe action allowlist only).
       const spec = customCommands.find(message.guild.id, parsed.name);
-      if (!spec) return;
+      if (!spec) return aiReply.mention(client, message);
       const ctx = createContext({ client, message, args: parseArgs(parsed.rest), command: null });
       try {
         const payload = await customCommands.execute(spec, ctx);

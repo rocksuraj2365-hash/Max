@@ -65,6 +65,9 @@ module.exports = {
     }
 
     if (interaction.isButton()) {
+      if (String(interaction.customId).startsWith('liveai_stop:')) {
+        return require('../lib/live-ai').handleStop(interaction);
+      }
       const parsed = parsePageId(interaction.customId);
       if (!parsed) return undefined;
 
